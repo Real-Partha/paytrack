@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+
+# Environment — never commit secrets
+backend/.env
+frontend/.env.local
+
+# SQLite database (local only)
+backend/*.db
+backend/*.db-shm
+backend/*.db-wal
+
+# Uploaded bills (local only; production uses Cloudinary)
+backend/uploads/
+
+# Node / frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.next/
+*.tsbuildinfo
+
+# OS
+.DS_Store
+Thumbs.db

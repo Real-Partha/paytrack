@@ -1,0 +1,86 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from database import engine, DATABASE_URL
+import models
+from routers import payments, people, payment_methods, categories, analytics, trips
+
+models.Base.metadata.create_all(bind=engine)
+
+
+def _migrate():
+    """Add columns introduced after the initial schema. SQLite only — PostgreSQL gets schema via create_all."""
+    if not DATABASE_URL.startswith("sqlite"):
+        return
+    from sqlalchemy import text
+    with engine.connect() as conn:
+        existing_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(payments)")).fetchall()}
+        if "trip_id" not in existing_cols:
+            conn.execute(text("ALTER TABLE payments ADD COLUMN trip_id INTEGER REFERENCES trips(id)"))
+            conn.commit()
+
+
+_migrate()
+
+app = FastAPI(title="Payment Assistant API", version="1.0.0")
+
+_raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+origins = [o.strip() for o in _raw_origins.split(",") if o.strip()]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+UPLOAD_DIR = os.path.join(os.path.dirname(__file__), "uploads")
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+
+app.include_router(payments.router)
+app.include_router(people.router)
+app.include_router(payment_methods.router)
+app.include_router(categories.router)
+app.include_router(analytics.router)
+app.include_router(trips.router)
+
+
+@app.get("/")
+def root():
+    return {"status": "ok", "message": "Payment Assistant API"}
+
+
+@app.on_event("startup")
+def seed_defaults():
+    """Seed default categories on first run."""
+    from database import SessionLocal
+    db = SessionLocal()
+    try:
+        if db.query(models.Category).count() == 0:
+            defaults = [
+                {"name": "Food & Dining", "icon": "🍔", "color": "#f59e0b", "is_default": True},
+                {"name": "Transportation", "icon": "🚗", "color": "#3b82f6", "is_default": True},
+                {"name": "Shopping", "icon": "🛍️", "color": "#ec4899", "is_default": True},
+                {"name": "Entertainment", "icon": "🎬", "color": "#8b5cf6", "is_default": True},
+                {"name": "Utilities", "icon": "⚡", "color": "#10b981", "is_default": True},
+                {"name": "Healthcare", "icon": "🏥", "color": "#ef4444", "is_default": True},
+                {"name": "Travel", "icon": "✈️", "color": "#06b6d4", "is_default": True},
+                {"name": "Groceries", "icon": "🛒", "color": "#84cc16", "is_default": True},
+                {"name": "Rent & Bills", "icon": "🏠", "color": "#f97316", "is_default": True},
+                {"name": "Education", "icon": "📚", "color": "#6366f1", "is_default": True},
+                {"name": "Subscriptions", "icon": "📱", "color": "#14b8a6", "is_default": True},
+                {"name": "Other", "icon": "💰", "color": "#6b7280", "is_default": True},
+            ]
+            for d in defaults:
+                db.add(models.Category(**d))
+            db.commit()
+    finally:
+        db.close()

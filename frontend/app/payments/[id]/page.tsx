@@ -1,0 +1,304 @@
+import { useEffect, useState } from "react";
+import { useParams, useNavigate, Link } from "react-router-dom";
+import toast from "react-hot-toast";
+import {
+  ArrowLeft, Pencil, Trash2, Calendar, Tag, Wallet,
+  Users, ImageIcon, Check, StickyNote, FileType, ExternalLink,
+} from "lucide-react";
+import GlassCard from "@/components/ui/GlassCard";
+import Button from "@/components/ui/Button";
+import Badge from "@/components/ui/Badge";
+import Avatar from "@/components/ui/Avatar";
+import Modal from "@/components/ui/Modal";
+import { paymentsApi, imageUrl } from "@/lib/api";
+import type { Payment } from "@/lib/types";
+import { formatCurrency, formatDateTime, getMethodIcon } from "@/lib/utils";
+
+export default function PaymentDetail() {
+  const { id } = useParams() as { id: string };
+  const navigate = useNavigate();
+  const [payment, setPayment] = useState<Payment | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [imageOpen, setImageOpen] = useState(false);
+  const [settlingId, setSettlingId] = useState<number | null>(null);
+
+  useEffect(() => {
+    paymentsApi.get(Number(id)).then(setPayment).finally(() => setLoading(false));
+  }, [id]);
+
+  async function handleDelete() {
+    if (!confirm("Delete this payment permanently?")) return;
+    await paymentsApi.delete(Number(id));
+    toast.success("Payment deleted");
+    navigate("/payments");
+  }
+
+  async function toggleSettle(splitId: number, current: boolean) {
+    if (!payment) return;
+    setSettlingId(splitId);
+    try {
+      const updated = await paymentsApi.settleSplit(payment.id, splitId, !current);
+      setPayment((prev) =>
+        prev
+          ? { ...prev, splits: prev.splits.map((s) => (s.id === splitId ? { ...s, ...updated } : s)) }
+          : prev
+      );
+      toast.success(updated.is_settled ? "Marked as settled!" : "Marked as unsettled");
+    } finally {
+      setSettlingId(null);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-screen">
+        <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!payment) {
+    return (
+      <div className="p-8 text-center">
+        <p className="text-gray-400">Payment not found</p>
+        <Link to="/payments"><Button className="mt-4" variant="secondary">Back to payments</Button></Link>
+      </div>
+    );
+  }
+
+  const totalOwed = payment.splits.filter((s) => !s.is_settled).reduce((a, s) => a + s.amount, 0);
+  const totalSettled = payment.splits.filter((s) => s.is_settled).reduce((a, s) => a + s.amount, 0);
+
+  return (
+    <div className="p-6 lg:p-8 max-w-2xl mx-auto">
+      {/* Header */}
+      <div className="flex items-center justify-between mb-8">
+        <div className="flex items-center gap-4">
+          <Link to="/payments">
+            <button className="w-9 h-9 rounded-xl bg-bg-hover hover:bg-bg-card border border-bg-border flex items-center justify-center text-gray-400 hover:text-white transition-colors">
+              <ArrowLeft size={16} />
+            </button>
+          </Link>
+          <div>
+            <h1 className="text-xl font-bold text-white">{payment.description}</h1>
+            <p className="text-xs text-gray-500 mt-0.5">{formatDateTime(payment.date)}</p>
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <Link to={`/payments/${payment.id}/edit`}>
+            <Button variant="secondary" size="sm" icon={<Pencil size={13} />}>Edit</Button>
+          </Link>
+          <Button variant="danger" size="sm" icon={<Trash2 size={13} />} onClick={handleDelete}>
+            Delete
+          </Button>
+        </div>
+      </div>
+
+      {/* Amount hero */}
+      <GlassCard gradient className="text-center mb-6">
+        <div
+          className="w-16 h-16 rounded-2xl flex items-center justify-center text-3xl mx-auto mb-4"
+          style={{ backgroundColor: `${payment.category_color || "#6b7280"}20` }}
+        >
+          {payment.category_icon || "💰"}
+        </div>
+        <p className="text-4xl font-bold text-white tabular">{formatCurrency(payment.amount)}</p>
+        <div className="flex items-center justify-center gap-2 mt-3">
+          {payment.category_name && (
+            <Badge color={payment.category_color}>{payment.category_icon} {payment.category_name}</Badge>
+          )}
+          {payment.is_split && <Badge color="#06b6d4" dot>Split</Badge>}
+        </div>
+      </GlassCard>
+
+      {/* Details */}
+      <GlassCard className="mb-5 space-y-4">
+        {payment.merchant && (
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-bg-hover flex items-center justify-center">
+              <Tag size={14} className="text-gray-400" />
+            </div>
+            <div>
+              <p className="text-xs text-gray-500">Merchant</p>
+              <p className="text-sm font-medium text-white">{payment.merchant}</p>
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-bg-hover flex items-center justify-center">
+            <Calendar size={14} className="text-gray-400" />
+          </div>
+          <div>
+            <p className="text-xs text-gray-500">Date</p>
+            <p className="text-sm font-medium text-white">{formatDateTime(payment.date)}</p>
+          </div>
+        </div>
+
+        {payment.payment_method_name && (
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-bg-hover flex items-center justify-center">
+              <Wallet size={14} className="text-gray-400" />
+            </div>
+            <div>
+              <p className="text-xs text-gray-500">Payment Method</p>
+              <p className="text-sm font-medium text-white">
+                {getMethodIcon(payment.payment_method_type || "")} {payment.payment_method_name}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {payment.notes && (
+          <div className="flex items-start gap-3">
+            <div className="w-8 h-8 rounded-lg bg-bg-hover flex items-center justify-center mt-0.5">
+              <StickyNote size={14} className="text-gray-400" />
+            </div>
+            <div>
+              <p className="text-xs text-gray-500">Notes</p>
+              <p className="text-sm text-white">{payment.notes}</p>
+            </div>
+          </div>
+        )}
+      </GlassCard>
+
+      {/* Split Section */}
+      {payment.is_split && payment.splits.length > 0 && (
+        <GlassCard className="mb-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-semibold text-white flex items-center gap-2">
+              <Users size={16} className="text-emerald-400" /> Split Details
+            </h2>
+            <div className="text-right">
+              <p className="text-xs text-gray-500">Pending</p>
+              <p className="text-sm font-bold text-orange-400">{formatCurrency(totalOwed)}</p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {payment.splits.map((split) => (
+              <div
+                key={split.id}
+                className={`flex items-center gap-3 p-3 rounded-xl transition-all ${split.is_settled ? "bg-emerald-500/5 border border-emerald-500/10" : "bg-bg-hover border border-bg-border"}`}
+              >
+                <Avatar name={split.person_name} color={split.person_avatar_color} size="sm" />
+                <Link to={`/people/${split.person_id}`} className="flex-1 min-w-0 hover:opacity-80">
+                  <p className="text-sm font-medium text-white">{split.person_name}</p>
+                  {split.notes && <p className="text-xs text-gray-500 truncate">{split.notes}</p>}
+                </Link>
+                <span className={`text-sm font-bold tabular ${split.is_settled ? "text-emerald-400" : "text-white"}`}>
+                  {formatCurrency(split.amount)}
+                </span>
+                <button
+                  onClick={() => toggleSettle(split.id, split.is_settled)}
+                  disabled={settlingId === split.id}
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
+                    split.is_settled
+                      ? "bg-emerald-500/20 text-emerald-400 hover:bg-red-500/20 hover:text-red-400"
+                      : "bg-bg-card text-gray-500 hover:bg-emerald-500/20 hover:text-emerald-400"
+                  }`}
+                >
+                  {settlingId === split.id ? (
+                    <div className="w-3 h-3 border border-current border-t-transparent rounded-full animate-spin" />
+                  ) : (
+                    <Check size={13} />
+                  )}
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {totalSettled > 0 && (
+            <div className="pt-3 border-t border-bg-border flex justify-between text-xs">
+              <span className="text-gray-500">Settled</span>
+              <span className="text-emerald-400 font-medium">{formatCurrency(totalSettled)}</span>
+            </div>
+          )}
+        </GlassCard>
+      )}
+
+      {/* Bill Attachment */}
+      {payment.bill_image_path && (() => {
+        const isPdf = payment.bill_image_path.toLowerCase().endsWith(".pdf");
+        const fileUrl = imageUrl(payment.bill_image_path);
+        return (
+          <GlassCard className="mb-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-semibold text-white flex items-center gap-2">
+                {isPdf
+                  ? <FileType size={16} className="text-red-400" />
+                  : <ImageIcon size={16} className="text-orange-400" />}
+                {isPdf ? "Bill PDF" : "Bill Image"}
+              </h2>
+              {isPdf ? (
+                <a
+                  href={fileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-medium transition-all"
+                >
+                  <ExternalLink size={12} /> Open PDF
+                </a>
+              ) : (
+                <Button variant="ghost" size="sm" onClick={() => setImageOpen(true)}>
+                  View full
+                </Button>
+              )}
+            </div>
+
+            {isPdf ? (
+              <div className="rounded-xl overflow-hidden border border-bg-border">
+                <object
+                  data={fileUrl}
+                  type="application/pdf"
+                  className="w-full"
+                  style={{ height: "480px" }}
+                >
+                  <div className="flex flex-col items-center gap-4 p-8 bg-red-500/5">
+                    <div className="w-14 h-14 rounded-2xl bg-red-500/15 flex items-center justify-center">
+                      <FileType size={26} className="text-red-400" />
+                    </div>
+                    <div className="text-center">
+                      <p className="text-sm font-medium text-white mb-1">{payment.bill_image_path.split("/").pop()}</p>
+                      <p className="text-xs text-gray-500 mb-4">Your browser cannot display this PDF inline.</p>
+                      <a
+                        href={fileUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-300 text-sm font-medium transition-all"
+                      >
+                        <ExternalLink size={14} /> Open in new tab
+                      </a>
+                    </div>
+                  </div>
+                </object>
+              </div>
+            ) : (
+              <div
+                className="rounded-xl overflow-hidden cursor-pointer"
+                onClick={() => setImageOpen(true)}
+              >
+                <img
+                  src={fileUrl}
+                  alt="Bill"
+                  className="w-full h-48 object-cover hover:scale-105 transition-transform duration-300"
+                />
+              </div>
+            )}
+          </GlassCard>
+        );
+      })()}
+
+      {/* Bill Image Lightbox (images only) */}
+      <Modal open={imageOpen} onClose={() => setImageOpen(false)} title="Bill Image" size="lg">
+        <div className="p-4">
+          <img
+            src={imageUrl(payment.bill_image_path!)}
+            alt="Bill"
+            className="w-full rounded-xl"
+          />
+        </div>
+      </Modal>
+    </div>
+  );
+}

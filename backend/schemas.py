@@ -1,0 +1,253 @@
+from pydantic import BaseModel
+from typing import Optional, List
+from datetime import datetime
+
+
+# ── Person ──────────────────────────────────────────────────────────────────
+class PersonBase(BaseModel):
+    name: str
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    avatar_color: Optional[str] = "#7c3aed"
+    notes: Optional[str] = None
+
+
+class PersonCreate(PersonBase):
+    pass
+
+
+class PersonUpdate(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    avatar_color: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class PersonOut(PersonBase):
+    id: int
+    created_at: datetime
+    total_owed: Optional[float] = 0.0
+
+    model_config = {"from_attributes": True}
+
+
+# ── PaymentMethod ────────────────────────────────────────────────────────────
+class PaymentMethodBase(BaseModel):
+    type: str  # UPI | CARD | CASH | NETBANKING
+    name: str
+    upi_id: Optional[str] = None
+    card_last4: Optional[str] = None
+    card_type: Optional[str] = None
+    bank_name: Optional[str] = None
+    is_active: Optional[bool] = True
+
+
+class PaymentMethodCreate(PaymentMethodBase):
+    pass
+
+
+class PaymentMethodUpdate(BaseModel):
+    name: Optional[str] = None
+    upi_id: Optional[str] = None
+    card_last4: Optional[str] = None
+    card_type: Optional[str] = None
+    bank_name: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class PaymentMethodOut(PaymentMethodBase):
+    id: int
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+# ── Category ─────────────────────────────────────────────────────────────────
+class CategoryBase(BaseModel):
+    name: str
+    icon: Optional[str] = "💰"
+    color: Optional[str] = "#7c3aed"
+    is_default: Optional[bool] = False
+
+
+class CategoryCreate(CategoryBase):
+    pass
+
+
+class CategoryUpdate(BaseModel):
+    name: Optional[str] = None
+    icon: Optional[str] = None
+    color: Optional[str] = None
+
+
+class CategoryOut(CategoryBase):
+    id: int
+    created_at: datetime
+    total_spent: Optional[float] = 0.0
+
+    model_config = {"from_attributes": True}
+
+
+# ── PaymentSplit ─────────────────────────────────────────────────────────────
+class SplitInput(BaseModel):
+    person_id: int
+    amount: float
+    notes: Optional[str] = None
+
+
+class SplitOut(BaseModel):
+    id: int
+    payment_id: int
+    person_id: int
+    person_name: str
+    person_avatar_color: str
+    amount: float
+    is_settled: bool
+    settled_at: Optional[datetime] = None
+    notes: Optional[str] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class SplitSettleUpdate(BaseModel):
+    is_settled: bool
+
+
+# ── Payment ───────────────────────────────────────────────────────────────────
+class PaymentCreate(BaseModel):
+    amount: float
+    description: str
+    merchant: Optional[str] = None
+    date: datetime
+    category_id: Optional[int] = None
+    payment_method_id: Optional[int] = None
+    trip_id: Optional[int] = None
+    notes: Optional[str] = None
+    is_split: Optional[bool] = False
+    splits: Optional[List[SplitInput]] = []
+
+
+class PaymentUpdate(BaseModel):
+    amount: Optional[float] = None
+    description: Optional[str] = None
+    merchant: Optional[str] = None
+    date: Optional[datetime] = None
+    category_id: Optional[int] = None
+    payment_method_id: Optional[int] = None
+    trip_id: Optional[int] = None
+    notes: Optional[str] = None
+    is_split: Optional[bool] = None
+    splits: Optional[List[SplitInput]] = None
+
+
+class PaymentOut(BaseModel):
+    id: int
+    amount: float
+    description: str
+    merchant: Optional[str] = None
+    date: datetime
+    category_id: Optional[int] = None
+    category_name: Optional[str] = None
+    category_icon: Optional[str] = None
+    category_color: Optional[str] = None
+    payment_method_id: Optional[int] = None
+    payment_method_name: Optional[str] = None
+    payment_method_type: Optional[str] = None
+    trip_id: Optional[int] = None
+    trip_name: Optional[str] = None
+    bill_image_path: Optional[str] = None
+    notes: Optional[str] = None
+    is_split: bool
+    splits: List[SplitOut] = []
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
+# ── Trip ──────────────────────────────────────────────────────────────────────
+class TripMemberOut(BaseModel):
+    id: int
+    person_id: int
+    person_name: str
+    person_avatar_color: str
+
+    model_config = {"from_attributes": True}
+
+
+class TripMemberAdd(BaseModel):
+    person_id: int
+
+
+class TripCreate(BaseModel):
+    name: str
+    destination: Optional[str] = None
+    description: Optional[str] = None
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
+    member_ids: Optional[List[int]] = []
+
+
+class TripUpdate(BaseModel):
+    name: Optional[str] = None
+    destination: Optional[str] = None
+    description: Optional[str] = None
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
+
+
+class TripOut(BaseModel):
+    id: int
+    name: str
+    destination: Optional[str] = None
+    description: Optional[str] = None
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
+    created_at: datetime
+    members: List[TripMemberOut] = []
+    total_spent: float = 0.0
+    payment_count: int = 0
+
+    model_config = {"from_attributes": True}
+
+
+# ── Analytics ─────────────────────────────────────────────────────────────────
+class OverviewStats(BaseModel):
+    total_this_month: float
+    total_last_month: float
+    total_pending_owed: float
+    payments_this_month: int
+    largest_payment: float
+    total_all_time: float
+
+
+class CategorySpend(BaseModel):
+    category_id: Optional[int]
+    category_name: str
+    category_icon: str
+    category_color: str
+    total: float
+    count: int
+
+
+class TimeSeriesPoint(BaseModel):
+    date: str
+    amount: float
+
+
+class PaymentMethodSpend(BaseModel):
+    method_id: Optional[int]
+    method_name: str
+    method_type: str
+    total: float
+    count: int
+
+
+class PersonOwed(BaseModel):
+    person_id: int
+    person_name: str
+    person_avatar_color: str
+    total_owed: float
+    unsettled_count: int
