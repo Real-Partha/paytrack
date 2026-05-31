@@ -1,14 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
-import { ArrowLeft, Plane } from "lucide-react";
+import { ArrowLeft, Plane, ImageIcon, FileType, Upload, X } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Input";
 import GlassCard from "@/components/ui/GlassCard";
 import SplitCalculator, { SplitEntry } from "@/components/payments/SplitCalculator";
-import { paymentsApi, categoriesApi, methodsApi, peopleApi, tripsApi } from "@/lib/api";
+import { paymentsApi, categoriesApi, methodsApi, peopleApi, tripsApi, imageUrl } from "@/lib/api";
 import type { Category, PaymentMethod, Person, Payment, Trip } from "@/lib/types";
 import { getMethodIcon } from "@/lib/utils";
 import { cn } from "@/lib/utils";
@@ -34,10 +34,14 @@ export default function EditPayment() {
   const [isSplit, setIsSplit] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Controlled selection — same pattern as new payment page
   const [selectedCatId, setSelectedCatId] = useState<number | null>(null);
   const [selectedMethodId, setSelectedMethodId] = useState<number | null>(null);
   const [selectedTripId, setSelectedTripId] = useState<number | null>(null);
+
+  // Bill image state
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<FormData>();
   const amount = watch("amount");
@@ -70,6 +74,28 @@ export default function EditPayment() {
     });
   }, [id, reset]);
 
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const ext = file.name.split(".").pop()?.toLowerCase();
+    if (!["jpg", "jpeg", "png", "webp", "pdf"].includes(ext || "")) {
+      toast.error("Only JPG, PNG, WEBP, or PDF allowed");
+      return;
+    }
+    setPendingFile(file);
+    if (file.type.startsWith("image/")) {
+      setPreviewUrl(URL.createObjectURL(file));
+    } else {
+      setPreviewUrl(null);
+    }
+  }
+
+  function clearPendingFile() {
+    setPendingFile(null);
+    setPreviewUrl(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
   async function onSubmit(data: FormData) {
     setSaving(true);
     try {
@@ -85,6 +111,11 @@ export default function EditPayment() {
         is_split: isSplit && splits.length > 0,
         splits: isSplit ? splits : [],
       });
+
+      if (pendingFile) {
+        await paymentsApi.uploadImage(Number(id), pendingFile);
+      }
+
       toast.success("Payment updated!");
       navigate(`/payments/${id}`);
     } catch {
@@ -101,6 +132,10 @@ export default function EditPayment() {
       </div>
     );
   }
+
+  const existingBill = payment.bill_image_path;
+  const existingIsPdf = existingBill?.toLowerCase().includes(".pdf");
+  const existingUrl = imageUrl(existingBill);
 
   return (
     <div className="p-6 lg:p-8 max-w-3xl mx-auto">
@@ -135,9 +170,7 @@ export default function EditPayment() {
                   key={cat.id}
                   type="button"
                   onClick={() => setSelectedCatId(active ? null : cat.id)}
-                  className={cn(
-                    "flex flex-col items-center gap-1 p-2 rounded-xl border transition-all text-center"
-                  )}
+                  className="flex flex-col items-center gap-1 p-2 rounded-xl border transition-all text-center"
                   style={
                     active
                       ? { borderColor: `${cat.color}70`, backgroundColor: `${cat.color}18`, boxShadow: `0 0 0 2px ${cat.color}40` }
@@ -145,10 +178,8 @@ export default function EditPayment() {
                   }
                 >
                   <span className="text-xl">{cat.icon}</span>
-                  <span
-                    className="text-[9px] font-medium leading-tight transition-colors"
-                    style={{ color: active ? cat.color : "#9ca3af" }}
-                  >
+                  <span className="text-[9px] font-medium leading-tight transition-colors"
+                    style={{ color: active ? cat.color : "#9ca3af" }}>
                     {cat.name}
                   </span>
                 </button>
@@ -161,9 +192,7 @@ export default function EditPayment() {
                 {categories.find((c) => c.id === selectedCatId)?.icon}{" "}
                 {categories.find((c) => c.id === selectedCatId)?.name}
               </span>
-              <button type="button" onClick={() => setSelectedCatId(null)} className="ml-2 text-gray-600 hover:text-red-400 transition-colors">
-                ✕ clear
-              </button>
+              <button type="button" onClick={() => setSelectedCatId(null)} className="ml-2 text-gray-600 hover:text-red-400 transition-colors">✕ clear</button>
             </p>
           )}
         </GlassCard>
@@ -206,9 +235,7 @@ export default function EditPayment() {
                 {getMethodIcon(methods.find((m) => m.id === selectedMethodId)?.type || "")}{" "}
                 {methods.find((m) => m.id === selectedMethodId)?.name}
               </span>
-              <button type="button" onClick={() => setSelectedMethodId(null)} className="ml-2 text-gray-600 hover:text-red-400 transition-colors">
-                ✕ clear
-              </button>
+              <button type="button" onClick={() => setSelectedMethodId(null)} className="ml-2 text-gray-600 hover:text-red-400 transition-colors">✕ clear</button>
             </p>
           )}
         </GlassCard>
@@ -256,6 +283,78 @@ export default function EditPayment() {
             )}
           </GlassCard>
         )}
+
+        {/* ── Bill Attachment ── */}
+        <GlassCard className="space-y-3">
+          <h2 className="font-medium text-white text-sm flex items-center gap-2">
+            <ImageIcon size={14} className="text-orange-400" /> Bill Attachment
+          </h2>
+
+          {/* Show existing bill if no pending replacement */}
+          {existingBill && !pendingFile && (
+            <div className="rounded-xl border border-bg-border overflow-hidden">
+              {existingIsPdf ? (
+                <div className="flex items-center gap-3 p-3 bg-bg-hover">
+                  <div className="w-10 h-10 rounded-lg bg-red-500/15 flex items-center justify-center flex-shrink-0">
+                    <FileType size={20} className="text-red-400" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-white">Existing PDF bill</p>
+                    <a href={existingUrl} target="_blank" rel="noopener noreferrer"
+                      className="text-xs text-cyan-400 hover:underline">
+                      Open in new tab ↗
+                    </a>
+                  </div>
+                </div>
+              ) : (
+                <img src={existingUrl} alt="Current bill" className="w-full h-40 object-cover" />
+              )}
+              <p className="text-xs text-gray-500 px-3 py-2 bg-bg-card">
+                Upload a new file below to replace this bill
+              </p>
+            </div>
+          )}
+
+          {/* Pending file preview */}
+          {pendingFile && (
+            <div className="rounded-xl border border-purple-500/30 bg-purple-500/5 overflow-hidden">
+              {previewUrl ? (
+                <img src={previewUrl} alt="Preview" className="w-full h-40 object-cover" />
+              ) : (
+                <div className="flex items-center gap-3 p-3">
+                  <div className="w-10 h-10 rounded-lg bg-red-500/15 flex items-center justify-center flex-shrink-0">
+                    <FileType size={20} className="text-red-400" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-white truncate">{pendingFile.name}</p>
+                    <p className="text-xs text-gray-500">{(pendingFile.size / 1024).toFixed(0)} KB</p>
+                  </div>
+                </div>
+              )}
+              <div className="flex items-center justify-between px-3 py-2 bg-bg-card">
+                <p className="text-xs text-purple-400">New file selected — will upload on save</p>
+                <button type="button" onClick={clearPendingFile}
+                  className="text-gray-500 hover:text-red-400 transition-colors">
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          <label className="flex items-center gap-3 p-3 rounded-xl border border-dashed border-bg-border hover:border-purple-500/50 hover:bg-purple-500/5 cursor-pointer transition-all">
+            <Upload size={16} className="text-gray-400" />
+            <span className="text-sm text-gray-400">
+              {existingBill ? "Replace bill (JPG, PNG, WEBP, PDF)" : "Attach bill (JPG, PNG, WEBP, PDF)"}
+            </span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".jpg,.jpeg,.png,.webp,.pdf"
+              className="hidden"
+              onChange={handleFileChange}
+            />
+          </label>
+        </GlassCard>
 
         {/* ── Split ── */}
         <GlassCard className="space-y-4">

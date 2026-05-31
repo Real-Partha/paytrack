@@ -219,7 +219,7 @@ export default function PaymentDetail() {
 
       {/* Bill Attachment */}
       {payment.bill_image_path && (() => {
-        const isPdf = payment.bill_image_path.toLowerCase().endsWith(".pdf");
+        const isPdf = payment.bill_image_path.toLowerCase().includes(".pdf");
         const fileUrl = imageUrl(payment.bill_image_path);
         return (
           <GlassCard className="mb-5">
@@ -230,16 +230,7 @@ export default function PaymentDetail() {
                   : <ImageIcon size={16} className="text-orange-400" />}
                 {isPdf ? "Bill PDF" : "Bill Image"}
               </h2>
-              {isPdf ? (
-                <a
-                  href={fileUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-medium transition-all"
-                >
-                  <ExternalLink size={12} /> Open PDF
-                </a>
-              ) : (
+              {!isPdf && (
                 <Button variant="ghost" size="sm" onClick={() => setImageOpen(true)}>
                   View full
                 </Button>
@@ -247,32 +238,21 @@ export default function PaymentDetail() {
             </div>
 
             {isPdf ? (
-              <div className="rounded-xl overflow-hidden border border-bg-border">
-                <object
-                  data={fileUrl}
-                  type="application/pdf"
-                  className="w-full"
-                  style={{ height: "480px" }}
-                >
-                  <div className="flex flex-col items-center gap-4 p-8 bg-red-500/5">
-                    <div className="w-14 h-14 rounded-2xl bg-red-500/15 flex items-center justify-center">
-                      <FileType size={26} className="text-red-400" />
-                    </div>
-                    <div className="text-center">
-                      <p className="text-sm font-medium text-white mb-1">{payment.bill_image_path.split("/").pop()}</p>
-                      <p className="text-xs text-gray-500 mb-4">Your browser cannot display this PDF inline.</p>
-                      <a
-                        href={fileUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-300 text-sm font-medium transition-all"
-                      >
-                        <ExternalLink size={14} /> Open in new tab
-                      </a>
-                    </div>
-                  </div>
-                </object>
-              </div>
+              <a
+                href={fileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-4 p-4 rounded-xl border border-red-500/20 bg-red-500/5 hover:bg-red-500/10 transition-colors group"
+              >
+                <div className="w-12 h-12 rounded-xl bg-red-500/15 flex items-center justify-center flex-shrink-0">
+                  <FileType size={24} className="text-red-400" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-white">PDF Bill</p>
+                  <p className="text-xs text-gray-500 mt-0.5">Tap to open in browser</p>
+                </div>
+                <ExternalLink size={16} className="text-red-400 group-hover:text-red-300 flex-shrink-0" />
+              </a>
             ) : (
               <div
                 className="rounded-xl overflow-hidden cursor-pointer"
