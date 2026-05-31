@@ -101,5 +101,7 @@ export const tripsApi = {
     api.delete(`/api/trips/${tripId}/members/${personId}`),
 };
 
-export const imageUrl = (filename: string) =>
-  filename.startsWith("http") ? filename : `${BASE}/uploads/${filename}`;
+export const imageUrl = (filename: string | null | undefined): string => {
+  if (!filename) return "";
+  return filename.startsWith("http") ? filename : `${BASE}/uploads/${filename}`;
+};
