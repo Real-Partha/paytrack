@@ -2,9 +2,11 @@ from datetime import datetime, timedelta
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import func, extract
-from database import get_db
+from sqlalchemy import func, cast, Date
+from database import get_db, DATABASE_URL
 import models, schemas
+
+_IS_PG = DATABASE_URL.startswith("postgresql")
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
@@ -100,14 +102,15 @@ def spending_over_time(
     db: Session = Depends(get_db),
 ):
     since = datetime.utcnow() - timedelta(days=days)
+    day_expr = cast(models.Payment.date, Date) if _IS_PG else func.date(models.Payment.date)
     rows = (
         db.query(
-            func.date(models.Payment.date).label("day"),
+            day_expr.label("day"),
             func.sum(models.Payment.amount).label("total"),
         )
         .filter(models.Payment.date >= since)
-        .group_by(func.date(models.Payment.date))
-        .order_by(func.date(models.Payment.date))
+        .group_by(day_expr)
+        .order_by(day_expr)
         .all()
     )
     return [schemas.TimeSeriesPoint(date=str(r.day), amount=r.total) for r in rows]
@@ -148,13 +151,17 @@ def payment_method_breakdown(db: Session = Depends(get_db)):
 
 @router.get("/monthly-comparison", response_model=List[schemas.TimeSeriesPoint])
 def monthly_comparison(months: int = Query(6, ge=2, le=24), db: Session = Depends(get_db)):
+    month_expr = (
+        func.to_char(models.Payment.date, "YYYY-MM") if _IS_PG
+        else func.strftime("%Y-%m", models.Payment.date)
+    )
     rows = (
         db.query(
-            func.strftime("%Y-%m", models.Payment.date).label("month"),
+            month_expr.label("month"),
             func.sum(models.Payment.amount).label("total"),
         )
-        .group_by(func.strftime("%Y-%m", models.Payment.date))
-        .order_by(func.strftime("%Y-%m", models.Payment.date).desc())
+        .group_by(month_expr)
+        .order_by(month_expr.desc())
         .limit(months)
         .all()
     )
