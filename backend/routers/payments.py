@@ -192,10 +192,14 @@ async def upload_bill_image(payment_id: int, file: UploadFile = File(...), db: S
         _delete_image(p.bill_image_path)
 
     if _USE_CLOUDINARY:
+        # PDFs must use resource_type="raw" so Cloudinary serves them with the
+        # correct content-type. Using "auto" or "image" causes PDFs to be stored
+        # as image resources and the file cannot be opened as a PDF.
+        resource_type = "raw" if ext == ".pdf" else "image"
         result = cloudinary.uploader.upload(
             file.file,
             folder="paytrack",
-            resource_type="auto",
+            resource_type=resource_type,
         )
         image_path = result["secure_url"]
     else:
@@ -215,11 +219,12 @@ def _delete_image(path: str) -> None:
     """Delete an image from Cloudinary or local disk."""
     if path.startswith("http"):
         if _USE_CLOUDINARY:
-            # Extract public_id from Cloudinary URL: .../paytrack/<public_id>.<ext>
             try:
                 segment = path.split("/upload/")[-1]
                 public_id = os.path.splitext(segment)[0]
-                cloudinary.uploader.destroy(public_id)
+                # raw resources need resource_type="raw" for destroy
+                res_type = "raw" if path.split("/upload/")[0].endswith("/raw") else "image"
+                cloudinary.uploader.destroy(public_id, resource_type=res_type)
             except Exception:
                 pass
     else:
