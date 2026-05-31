@@ -219,7 +219,9 @@ export default function PaymentDetail() {
 
       {/* Bill Attachment */}
       {payment.bill_image_path && (() => {
-        const isPdf = payment.bill_image_path.toLowerCase().includes(".pdf");
+        const path = payment.bill_image_path.toLowerCase();
+        // Detect PDF: either filename ends in .pdf, or Cloudinary stored it as a raw resource
+        const isPdf = path.includes(".pdf") || path.includes("/raw/upload/");
         const fileUrl = imageUrl(payment.bill_image_path);
         return (
           <GlassCard className="mb-5">
@@ -230,7 +232,16 @@ export default function PaymentDetail() {
                   : <ImageIcon size={16} className="text-orange-400" />}
                 {isPdf ? "Bill PDF" : "Bill Image"}
               </h2>
-              {!isPdf && (
+              {isPdf ? (
+                <a
+                  href={fileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-medium transition-all"
+                >
+                  <ExternalLink size={12} /> Open in tab
+                </a>
+              ) : (
                 <Button variant="ghost" size="sm" onClick={() => setImageOpen(true)}>
                   View full
                 </Button>
@@ -238,21 +249,14 @@ export default function PaymentDetail() {
             </div>
 
             {isPdf ? (
-              <a
-                href={fileUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-4 p-4 rounded-xl border border-red-500/20 bg-red-500/5 hover:bg-red-500/10 transition-colors group"
-              >
-                <div className="w-12 h-12 rounded-xl bg-red-500/15 flex items-center justify-center flex-shrink-0">
-                  <FileType size={24} className="text-red-400" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-white">PDF Bill</p>
-                  <p className="text-xs text-gray-500 mt-0.5">Tap to open in browser</p>
-                </div>
-                <ExternalLink size={16} className="text-red-400 group-hover:text-red-300 flex-shrink-0" />
-              </a>
+              <div className="rounded-xl overflow-hidden border border-bg-border bg-bg-card">
+                <iframe
+                  src={fileUrl}
+                  title="PDF Bill"
+                  className="w-full"
+                  style={{ height: "500px", border: "none" }}
+                />
+              </div>
             ) : (
               <div
                 className="rounded-xl overflow-hidden cursor-pointer"
