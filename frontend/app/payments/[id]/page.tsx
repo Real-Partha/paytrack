@@ -10,7 +10,7 @@ import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
 import Avatar from "@/components/ui/Avatar";
 import Modal from "@/components/ui/Modal";
-import { paymentsApi, imageUrl } from "@/lib/api";
+import { paymentsApi, imageUrl, pdfInlineUrl } from "@/lib/api";
 import type { Payment } from "@/lib/types";
 import { formatCurrency, formatDateTime, getMethodIcon } from "@/lib/utils";
 
@@ -251,7 +251,7 @@ export default function PaymentDetail() {
             {isPdf ? (
               <div className="rounded-xl overflow-hidden border border-bg-border bg-bg-card">
                 <iframe
-                  src={fileUrl}
+                  src={pdfInlineUrl(fileUrl)}
                   title="PDF Bill"
                   className="w-full"
                   style={{ height: "500px", border: "none" }}

@@ -105,3 +105,12 @@ export const imageUrl = (filename: string | null | undefined): string => {
   if (!filename) return "";
   return filename.startsWith("http") ? filename : `${BASE}/uploads/${filename}`;
 };
+
+// Add fl_attachment:false so Cloudinary raw PDFs are served inline instead of
+// being force-downloaded by the browser.
+export const pdfInlineUrl = (url: string): string => {
+  if (url.includes("/raw/upload/") && !url.includes("fl_attachment")) {
+    return url.replace("/raw/upload/", "/raw/upload/fl_attachment:false/");
+  }
+  return url;
+};

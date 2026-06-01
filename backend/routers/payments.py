@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import uuid
 from datetime import datetime
@@ -192,15 +193,21 @@ async def upload_bill_image(payment_id: int, file: UploadFile = File(...), db: S
         _delete_image(p.bill_image_path)
 
     if _USE_CLOUDINARY:
-        # PDFs must use resource_type="raw" so Cloudinary serves them with the
-        # correct content-type. Using "auto" or "image" causes PDFs to be stored
-        # as image resources and the file cannot be opened as a PDF.
-        resource_type = "raw" if ext == ".pdf" else "image"
-        result = cloudinary.uploader.upload(
-            file.file,
-            folder="paytrack",
-            resource_type=resource_type,
-        )
+        if ext == ".pdf":
+            # raw resource_type required for PDFs. We embed the extension in the
+            # public_id so the Cloudinary URL ends in .pdf — without it the browser
+            # cannot detect the content type and downloads the file without an extension.
+            result = cloudinary.uploader.upload(
+                file.file,
+                public_id=f"paytrack/{uuid.uuid4()}.pdf",
+                resource_type="raw",
+            )
+        else:
+            result = cloudinary.uploader.upload(
+                file.file,
+                folder="paytrack",
+                resource_type="image",
+            )
         image_path = result["secure_url"]
     else:
         filename = f"{uuid.uuid4()}{ext}"
@@ -216,14 +223,16 @@ async def upload_bill_image(payment_id: int, file: UploadFile = File(...), db: S
 
 
 def _delete_image(path: str) -> None:
-    """Delete an image from Cloudinary or local disk."""
     if path.startswith("http"):
         if _USE_CLOUDINARY:
             try:
-                segment = path.split("/upload/")[-1]
-                public_id = os.path.splitext(segment)[0]
-                # raw resources need resource_type="raw" for destroy
-                res_type = "raw" if path.split("/upload/")[0].endswith("/raw") else "image"
+                res_type = "raw" if "/raw/upload/" in path else "image"
+                after_upload = path.split("/upload/")[-1]
+                # Strip the version prefix (e.g. "v1748000000/")
+                after_upload = re.sub(r"^v\d+/", "", after_upload)
+                # For raw resources the extension is part of the public_id;
+                # for image resources Cloudinary ignores the extension.
+                public_id = after_upload if res_type == "raw" else os.path.splitext(after_upload)[0]
                 cloudinary.uploader.destroy(public_id, resource_type=res_type)
             except Exception:
                 pass
