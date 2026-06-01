@@ -236,7 +236,7 @@ export default function PaymentDetail() {
               </h2>
               {isPdf ? (
                 <a
-                  href={proxyUrl}
+                  href={fileUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-medium transition-all"
