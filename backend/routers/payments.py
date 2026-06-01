@@ -7,6 +7,7 @@ from typing import List, Optional
 
 import cloudinary
 import cloudinary.uploader
+from cloudinary.utils import cloudinary_url as cld_url
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
 from fastapi.responses import StreamingResponse, FileResponse
@@ -250,11 +251,19 @@ async def get_bill(payment_id: int, db: Session = Depends(get_db)):
     media_type = _MEDIA_TYPES.get(ext, "application/octet-stream")
 
     if path.startswith("http"):
+        # Cloudinary raw resources require authentication. Extract the public_id
+        # from the stored URL and use the SDK to build a signed URL so the fetch
+        # is authorised with our API secret.
+        res_type = "raw" if "/raw/upload/" in path else "image"
+        after_upload = path.split("/upload/")[-1]
+        public_id = re.sub(r"^v\d+/", "", after_upload)
+        if res_type == "image":
+            public_id = os.path.splitext(public_id)[0]
+
+        fetch_url, _ = cld_url(public_id, resource_type=res_type, sign_url=True, secure=True)
+
         async with httpx.AsyncClient(follow_redirects=True, timeout=30) as client:
-            resp = await client.get(
-                path,
-                headers={"User-Agent": "Mozilla/5.0 (compatible; PayTrack/1.0)"},
-            )
+            resp = await client.get(fetch_url)
         if resp.status_code != 200:
             raise HTTPException(502, f"Storage returned {resp.status_code} for bill")
         return StreamingResponse(
