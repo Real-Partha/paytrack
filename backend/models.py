@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text
+from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text, LargeBinary
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from database import Base
@@ -80,6 +80,8 @@ class Payment(Base):
     payment_method_id = Column(Integer, ForeignKey("payment_methods.id"), nullable=True)
     trip_id = Column(Integer, ForeignKey("trips.id"), nullable=True)
     bill_image_path = Column(String, nullable=True)
+    bill_content = Column(LargeBinary, nullable=True)   # PDF bytes stored directly in DB
+    bill_content_type = Column(String, nullable=True)   # e.g. "application/pdf"
     notes = Column(Text, nullable=True)
     is_split = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

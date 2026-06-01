@@ -15,15 +15,22 @@ models.Base.metadata.create_all(bind=engine)
 
 
 def _migrate():
-    """Add columns introduced after the initial schema. SQLite only — PostgreSQL gets schema via create_all."""
-    if not DATABASE_URL.startswith("sqlite"):
-        return
-    from sqlalchemy import text
+    """Add columns introduced after the initial schema."""
+    from sqlalchemy import text, inspect
     with engine.connect() as conn:
-        existing_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(payments)")).fetchall()}
-        if "trip_id" not in existing_cols:
-            conn.execute(text("ALTER TABLE payments ADD COLUMN trip_id INTEGER REFERENCES trips(id)"))
-            conn.commit()
+        if DATABASE_URL.startswith("sqlite"):
+            existing_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(payments)")).fetchall()}
+            if "trip_id" not in existing_cols:
+                conn.execute(text("ALTER TABLE payments ADD COLUMN trip_id INTEGER REFERENCES trips(id)"))
+            if "bill_content" not in existing_cols:
+                conn.execute(text("ALTER TABLE payments ADD COLUMN bill_content BLOB"))
+            if "bill_content_type" not in existing_cols:
+                conn.execute(text("ALTER TABLE payments ADD COLUMN bill_content_type VARCHAR"))
+        else:
+            # PostgreSQL — use IF NOT EXISTS
+            conn.execute(text("ALTER TABLE payments ADD COLUMN IF NOT EXISTS bill_content BYTEA"))
+            conn.execute(text("ALTER TABLE payments ADD COLUMN IF NOT EXISTS bill_content_type VARCHAR"))
+        conn.commit()
 
 
 _migrate()

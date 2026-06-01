@@ -194,18 +194,24 @@ async def upload_bill_image(payment_id: int, file: UploadFile = File(...), db: S
     if p.bill_image_path:
         _delete_image(p.bill_image_path)
 
-    if _USE_CLOUDINARY:
-        # Use resource_type="image" for all files including PDFs.
-        # resource_type="raw" triggers account-level auth on this Cloudinary plan
-        # (401 on delivery). "image" resources are always publicly accessible.
-        # The /bill proxy endpoint re-serves with Content-Type:application/pdf
-        # so the browser renders it correctly regardless of Cloudinary's header.
+    if _USE_CLOUDINARY and ext != ".pdf":
+        # Images go to Cloudinary (publicly accessible, no auth issues).
         result = cloudinary.uploader.upload(
             file.file,
             folder="paytrack",
             resource_type="image",
         )
         image_path = result["secure_url"]
+        p.bill_content = None
+        p.bill_content_type = None
+    elif ext == ".pdf":
+        # PDFs are stored directly in PostgreSQL as binary.
+        # Cloudinary blocks server-side fetches with 401 on this account plan,
+        # so storing in the DB is the only reliable way to serve PDFs.
+        pdf_bytes = await file.read()
+        p.bill_content = pdf_bytes
+        p.bill_content_type = "application/pdf"
+        image_path = f"db:pdf:{file.filename}"   # sentinel — not a real path
     else:
         filename = f"{uuid.uuid4()}{ext}"
         os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -230,14 +236,19 @@ _MEDIA_TYPES = {
 
 @router.get("/{payment_id}/bill")
 async def get_bill(payment_id: int, db: Session = Depends(get_db)):
-    """Proxy the bill file so the browser always receives correct headers.
-
-    Cloudinary raw resources can serve with Content-Disposition:attachment which
-    forces a download. By fetching through the backend we override the headers,
-    guaranteeing Content-Disposition:inline so PDFs open in the browser tab.
-    """
     p = db.query(models.Payment).filter(models.Payment.id == payment_id).first()
-    if not p or not p.bill_image_path:
+    if not p:
+        raise HTTPException(404, "Payment not found")
+
+    # PDF stored directly in DB — serve the bytes straight out
+    if p.bill_content:
+        return StreamingResponse(
+            iter([p.bill_content]),
+            media_type=p.bill_content_type or "application/pdf",
+            headers={"Content-Disposition": "inline", "Cache-Control": "public, max-age=86400"},
+        )
+
+    if not p.bill_image_path:
         raise HTTPException(404, "No bill attachment")
 
     path = p.bill_image_path
@@ -252,19 +263,18 @@ async def get_bill(payment_id: int, db: Session = Depends(get_db)):
         return StreamingResponse(
             iter([resp.content]),
             media_type=media_type,
-            headers={
-                "Content-Disposition": "inline",
-                "Cache-Control": "public, max-age=86400",
-            },
+            headers={"Content-Disposition": "inline", "Cache-Control": "public, max-age=86400"},
         )
-    else:
-        local = os.path.join(UPLOAD_DIR, path)
-        if not os.path.exists(local):
-            raise HTTPException(404, "File not found")
-        return FileResponse(local, media_type=media_type, headers={"Content-Disposition": "inline"})
+
+    local = os.path.join(UPLOAD_DIR, path)
+    if not os.path.exists(local):
+        raise HTTPException(404, "File not found")
+    return FileResponse(local, media_type=media_type, headers={"Content-Disposition": "inline"})
 
 
 def _delete_image(path: str) -> None:
+    if not path or path.startswith("db:"):
+        return  # DB-stored files are cleaned up by deleting the payment row
     if path.startswith("http"):
         if _USE_CLOUDINARY:
             try:

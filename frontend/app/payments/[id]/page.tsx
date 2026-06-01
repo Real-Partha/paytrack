@@ -220,7 +220,7 @@ export default function PaymentDetail() {
       {/* Bill Attachment */}
       {payment.bill_image_path && (() => {
         const path = payment.bill_image_path.toLowerCase();
-        const isPdf = path.includes(".pdf");
+        const isPdf = path.includes(".pdf") || path.startsWith("db:pdf:");
         // All bill access goes through the backend proxy — this ensures PDFs are
         // always served with Content-Disposition:inline regardless of Cloudinary headers.
         const proxyUrl = billProxyUrl(payment.id);
