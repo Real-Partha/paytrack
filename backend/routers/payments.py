@@ -7,7 +7,6 @@ from typing import List, Optional
 
 import cloudinary
 import cloudinary.uploader
-from cloudinary.utils import cloudinary_url as cld_url
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
 from fastapi.responses import StreamingResponse, FileResponse
@@ -196,21 +195,16 @@ async def upload_bill_image(payment_id: int, file: UploadFile = File(...), db: S
         _delete_image(p.bill_image_path)
 
     if _USE_CLOUDINARY:
-        if ext == ".pdf":
-            # raw resource_type required for PDFs. We embed the extension in the
-            # public_id so the Cloudinary URL ends in .pdf — without it the browser
-            # cannot detect the content type and downloads the file without an extension.
-            result = cloudinary.uploader.upload(
-                file.file,
-                public_id=f"paytrack/{uuid.uuid4()}.pdf",
-                resource_type="raw",
-            )
-        else:
-            result = cloudinary.uploader.upload(
-                file.file,
-                folder="paytrack",
-                resource_type="image",
-            )
+        # Use resource_type="image" for all files including PDFs.
+        # resource_type="raw" triggers account-level auth on this Cloudinary plan
+        # (401 on delivery). "image" resources are always publicly accessible.
+        # The /bill proxy endpoint re-serves with Content-Type:application/pdf
+        # so the browser renders it correctly regardless of Cloudinary's header.
+        result = cloudinary.uploader.upload(
+            file.file,
+            folder="paytrack",
+            resource_type="image",
+        )
         image_path = result["secure_url"]
     else:
         filename = f"{uuid.uuid4()}{ext}"
@@ -251,19 +245,8 @@ async def get_bill(payment_id: int, db: Session = Depends(get_db)):
     media_type = _MEDIA_TYPES.get(ext, "application/octet-stream")
 
     if path.startswith("http"):
-        # Cloudinary raw resources require authentication. Extract the public_id
-        # from the stored URL and use the SDK to build a signed URL so the fetch
-        # is authorised with our API secret.
-        res_type = "raw" if "/raw/upload/" in path else "image"
-        after_upload = path.split("/upload/")[-1]
-        public_id = re.sub(r"^v\d+/", "", after_upload)
-        if res_type == "image":
-            public_id = os.path.splitext(public_id)[0]
-
-        fetch_url, _ = cld_url(public_id, resource_type=res_type, sign_url=True, secure=True)
-
         async with httpx.AsyncClient(follow_redirects=True, timeout=30) as client:
-            resp = await client.get(fetch_url)
+            resp = await client.get(path)
         if resp.status_code != 200:
             raise HTTPException(502, f"Storage returned {resp.status_code} for bill")
         return StreamingResponse(
