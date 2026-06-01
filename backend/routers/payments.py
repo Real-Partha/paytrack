@@ -251,9 +251,12 @@ async def get_bill(payment_id: int, db: Session = Depends(get_db)):
 
     if path.startswith("http"):
         async with httpx.AsyncClient(follow_redirects=True, timeout=30) as client:
-            resp = await client.get(path)
+            resp = await client.get(
+                path,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; PayTrack/1.0)"},
+            )
         if resp.status_code != 200:
-            raise HTTPException(502, "Could not retrieve file from storage")
+            raise HTTPException(502, f"Storage returned {resp.status_code} for bill")
         return StreamingResponse(
             iter([resp.content]),
             media_type=media_type,

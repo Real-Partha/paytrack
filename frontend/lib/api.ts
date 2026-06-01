@@ -5,7 +5,7 @@ import type {
   PaymentMethodSpend, PersonOwed, Split, Trip, TripMember,
 } from "./types";
 
-const BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const BASE = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/+$/, "");
 
 const api = axios.create({ baseURL: BASE });
 
