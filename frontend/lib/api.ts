@@ -106,8 +106,7 @@ export const imageUrl = (filename: string | null | undefined): string => {
   return filename.startsWith("http") ? filename : `${BASE}/uploads/${filename}`;
 };
 
-// Wrap a PDF URL in Google Docs Viewer for reliable cross-origin inline embedding.
-// Cloudinary raw resources don't support transformation flags (fl_attachment etc.),
-// so we delegate rendering to Google Docs Viewer instead.
-export const pdfEmbedUrl = (url: string): string =>
-  `https://docs.google.com/viewer?url=${encodeURIComponent(url)}&embedded=true`;
+// Route bill file access through the backend proxy so the browser always
+// receives Content-Disposition:inline regardless of how Cloudinary serves it.
+export const billProxyUrl = (paymentId: number): string =>
+  `${BASE}/api/payments/${paymentId}/bill`;

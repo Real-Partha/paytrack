@@ -10,7 +10,7 @@ import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
 import Avatar from "@/components/ui/Avatar";
 import Modal from "@/components/ui/Modal";
-import { paymentsApi, imageUrl, pdfEmbedUrl } from "@/lib/api";
+import { paymentsApi, imageUrl, billProxyUrl } from "@/lib/api";
 import type { Payment } from "@/lib/types";
 import { formatCurrency, formatDateTime, getMethodIcon } from "@/lib/utils";
 
@@ -220,8 +220,10 @@ export default function PaymentDetail() {
       {/* Bill Attachment */}
       {payment.bill_image_path && (() => {
         const path = payment.bill_image_path.toLowerCase();
-        // Detect PDF: either filename ends in .pdf, or Cloudinary stored it as a raw resource
         const isPdf = path.includes(".pdf") || path.includes("/raw/upload/");
+        // All bill access goes through the backend proxy — this ensures PDFs are
+        // always served with Content-Disposition:inline regardless of Cloudinary headers.
+        const proxyUrl = billProxyUrl(payment.id);
         const fileUrl = imageUrl(payment.bill_image_path);
         return (
           <GlassCard className="mb-5">
@@ -234,7 +236,7 @@ export default function PaymentDetail() {
               </h2>
               {isPdf ? (
                 <a
-                  href={fileUrl}
+                  href={proxyUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-medium transition-all"
@@ -251,7 +253,7 @@ export default function PaymentDetail() {
             {isPdf ? (
               <div className="rounded-xl overflow-hidden border border-bg-border bg-bg-card">
                 <iframe
-                  src={pdfEmbedUrl(fileUrl)}
+                  src={proxyUrl}
                   title="PDF Bill"
                   className="w-full"
                   style={{ height: "500px", border: "none" }}

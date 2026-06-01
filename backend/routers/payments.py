@@ -7,7 +7,9 @@ from typing import List, Optional
 
 import cloudinary
 import cloudinary.uploader
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
+from fastapi.responses import StreamingResponse, FileResponse
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -220,6 +222,51 @@ async def upload_bill_image(payment_id: int, file: UploadFile = File(...), db: S
     p.bill_image_path = image_path
     db.commit()
     return {"filename": image_path}
+
+
+_MEDIA_TYPES = {
+    ".pdf": "application/pdf",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+
+
+@router.get("/{payment_id}/bill")
+async def get_bill(payment_id: int, db: Session = Depends(get_db)):
+    """Proxy the bill file so the browser always receives correct headers.
+
+    Cloudinary raw resources can serve with Content-Disposition:attachment which
+    forces a download. By fetching through the backend we override the headers,
+    guaranteeing Content-Disposition:inline so PDFs open in the browser tab.
+    """
+    p = db.query(models.Payment).filter(models.Payment.id == payment_id).first()
+    if not p or not p.bill_image_path:
+        raise HTTPException(404, "No bill attachment")
+
+    path = p.bill_image_path
+    ext = os.path.splitext(path.split("?")[0])[1].lower()
+    media_type = _MEDIA_TYPES.get(ext, "application/octet-stream")
+
+    if path.startswith("http"):
+        async with httpx.AsyncClient(follow_redirects=True, timeout=30) as client:
+            resp = await client.get(path)
+        if resp.status_code != 200:
+            raise HTTPException(502, "Could not retrieve file from storage")
+        return StreamingResponse(
+            iter([resp.content]),
+            media_type=media_type,
+            headers={
+                "Content-Disposition": "inline",
+                "Cache-Control": "public, max-age=86400",
+            },
+        )
+    else:
+        local = os.path.join(UPLOAD_DIR, path)
+        if not os.path.exists(local):
+            raise HTTPException(404, "File not found")
+        return FileResponse(local, media_type=media_type, headers={"Content-Disposition": "inline"})
 
 
 def _delete_image(path: str) -> None:
