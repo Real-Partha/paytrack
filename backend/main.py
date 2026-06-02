@@ -10,26 +10,46 @@ from fastapi.staticfiles import StaticFiles
 from database import engine, DATABASE_URL
 import models
 from routers import payments, people, payment_methods, categories, analytics, trips
+from routers.auth import router as auth_router
 
 models.Base.metadata.create_all(bind=engine)
 
 
 def _migrate():
-    """Add columns introduced after the initial schema."""
-    from sqlalchemy import text, inspect
+    """Add columns introduced after the initial schema (non-destructive, idempotent)."""
+    from sqlalchemy import text
     with engine.connect() as conn:
         if DATABASE_URL.startswith("sqlite"):
-            existing_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(payments)")).fetchall()}
-            if "trip_id" not in existing_cols:
+            def _cols(table):
+                return {row[1] for row in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()}
+
+            pay_cols = _cols("payments")
+            if "trip_id" not in pay_cols:
                 conn.execute(text("ALTER TABLE payments ADD COLUMN trip_id INTEGER REFERENCES trips(id)"))
-            if "bill_content" not in existing_cols:
+            if "bill_content" not in pay_cols:
                 conn.execute(text("ALTER TABLE payments ADD COLUMN bill_content BLOB"))
-            if "bill_content_type" not in existing_cols:
+            if "bill_content_type" not in pay_cols:
                 conn.execute(text("ALTER TABLE payments ADD COLUMN bill_content_type VARCHAR"))
+            if "owner_id" not in pay_cols:
+                conn.execute(text("ALTER TABLE payments ADD COLUMN owner_id INTEGER"))
+
+            if "owner_id" not in _cols("people"):
+                conn.execute(text("ALTER TABLE people ADD COLUMN owner_id INTEGER"))
+            if "owner_id" not in _cols("payment_methods"):
+                conn.execute(text("ALTER TABLE payment_methods ADD COLUMN owner_id INTEGER"))
+            if "owner_id" not in _cols("categories"):
+                conn.execute(text("ALTER TABLE categories ADD COLUMN owner_id INTEGER"))
+            if "owner_id" not in _cols("trips"):
+                conn.execute(text("ALTER TABLE trips ADD COLUMN owner_id INTEGER"))
         else:
-            # PostgreSQL — use IF NOT EXISTS
+            # PostgreSQL — IF NOT EXISTS is safe to run on every startup
             conn.execute(text("ALTER TABLE payments ADD COLUMN IF NOT EXISTS bill_content BYTEA"))
             conn.execute(text("ALTER TABLE payments ADD COLUMN IF NOT EXISTS bill_content_type VARCHAR"))
+            conn.execute(text("ALTER TABLE payments ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
+            conn.execute(text("ALTER TABLE people ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
+            conn.execute(text("ALTER TABLE payment_methods ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
+            conn.execute(text("ALTER TABLE categories ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
+            conn.execute(text("ALTER TABLE trips ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
         conn.commit()
 
 
@@ -37,7 +57,7 @@ _migrate()
 
 app = FastAPI(title="Payment Assistant API", version="1.0.0")
 
-_raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+_raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173")
 origins = [o.strip() for o in _raw_origins.split(",") if o.strip()]
 
 app.add_middleware(
@@ -52,6 +72,7 @@ UPLOAD_DIR = os.path.join(os.path.dirname(__file__), "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
+app.include_router(auth_router)
 app.include_router(payments.router)
 app.include_router(people.router)
 app.include_router(payment_methods.router)

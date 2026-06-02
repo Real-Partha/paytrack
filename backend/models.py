@@ -4,9 +4,30 @@ from sqlalchemy.sql import func
 from database import Base
 
 
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String, unique=True, nullable=False, index=True)
+    google_id = Column(String, unique=True, nullable=True, index=True)
+    # hashed_password is nullable — reserved for email/password auth added later
+    hashed_password = Column(String, nullable=True)
+    display_name = Column(String, nullable=False)
+    username = Column(String, unique=True, nullable=False, index=True)
+    avatar_url = Column(String, nullable=True)
+    avatar_color = Column(String, default="#7c3aed")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    payments = relationship("Payment", back_populates="owner")
+    people = relationship("Person", back_populates="owner")
+    payment_methods = relationship("PaymentMethod", back_populates="owner")
+    categories = relationship("Category", back_populates="owner")
+    trips = relationship("Trip", back_populates="owner")
+
+
 class Person(Base):
     __tablename__ = "people"
     id = Column(Integer, primary_key=True, index=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     name = Column(String, nullable=False)
     phone = Column(String, nullable=True)
     email = Column(String, nullable=True)
@@ -14,6 +35,7 @@ class Person(Base):
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
+    owner = relationship("User", back_populates="people")
     splits = relationship("PaymentSplit", back_populates="person")
     trip_memberships = relationship("TripMember", back_populates="person")
 
@@ -21,6 +43,7 @@ class Person(Base):
 class PaymentMethod(Base):
     __tablename__ = "payment_methods"
     id = Column(Integer, primary_key=True, index=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     type = Column(String, nullable=False)
     name = Column(String, nullable=False)
     upi_id = Column(String, nullable=True)
@@ -30,24 +53,29 @@ class PaymentMethod(Base):
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
+    owner = relationship("User", back_populates="payment_methods")
     payments = relationship("Payment", back_populates="payment_method")
 
 
 class Category(Base):
     __tablename__ = "categories"
     id = Column(Integer, primary_key=True, index=True)
+    # owner_id = NULL means global/default category visible to all users
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     name = Column(String, nullable=False)
     icon = Column(String, default="💰")
     color = Column(String, default="#7c3aed")
     is_default = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
+    owner = relationship("User", back_populates="categories")
     payments = relationship("Payment", back_populates="category")
 
 
 class Trip(Base):
     __tablename__ = "trips"
     id = Column(Integer, primary_key=True, index=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     name = Column(String, nullable=False)
     destination = Column(String, nullable=True)
     description = Column(Text, nullable=True)
@@ -55,6 +83,7 @@ class Trip(Base):
     end_date = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
+    owner = relationship("User", back_populates="trips")
     members = relationship("TripMember", back_populates="trip", cascade="all, delete-orphan")
     payments = relationship("Payment", back_populates="trip")
 
@@ -72,6 +101,7 @@ class TripMember(Base):
 class Payment(Base):
     __tablename__ = "payments"
     id = Column(Integer, primary_key=True, index=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     amount = Column(Float, nullable=False)
     description = Column(String, nullable=False)
     merchant = Column(String, nullable=True)
@@ -80,13 +110,14 @@ class Payment(Base):
     payment_method_id = Column(Integer, ForeignKey("payment_methods.id"), nullable=True)
     trip_id = Column(Integer, ForeignKey("trips.id"), nullable=True)
     bill_image_path = Column(String, nullable=True)
-    bill_content = Column(LargeBinary, nullable=True)   # PDF bytes stored directly in DB
-    bill_content_type = Column(String, nullable=True)   # e.g. "application/pdf"
+    bill_content = Column(LargeBinary, nullable=True)
+    bill_content_type = Column(String, nullable=True)
     notes = Column(Text, nullable=True)
     is_split = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
+    owner = relationship("User", back_populates="payments")
     category = relationship("Category", back_populates="payments")
     payment_method = relationship("PaymentMethod", back_populates="payments")
     trip = relationship("Trip", back_populates="payments")

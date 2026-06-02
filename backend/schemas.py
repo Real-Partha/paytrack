@@ -3,6 +3,29 @@ from typing import Optional, List
 from datetime import datetime
 
 
+# ── Auth ─────────────────────────────────────────────────────────────────────
+class GoogleAuthRequest(BaseModel):
+    credential: str  # Google ID token from @react-oauth/google
+
+
+class UserOut(BaseModel):
+    id: int
+    email: str
+    username: str
+    display_name: str
+    avatar_url: Optional[str] = None
+    avatar_color: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut
+
+
 # ── Person ──────────────────────────────────────────────────────────────────
 class PersonBase(BaseModel):
     name: str

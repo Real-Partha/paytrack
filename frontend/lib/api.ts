@@ -4,8 +4,9 @@ import type {
   OverviewStats, CategorySpend, TimeSeriesPoint,
   PaymentMethodSpend, PersonOwed, Split, Trip, TripMember,
 } from "./types";
+import { getStoredToken } from "./auth";
 
-// BACKENDS[0] = primary (Koyeb), BACKENDS[1] = fallback (Render)
+// BACKENDS[0] = primary (Cloud Run/GCP), BACKENDS[1] = fallback (Render)
 const BACKENDS = [
   (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/+$/, ""),
   (import.meta.env.VITE_API_URL_FALLBACK || "").replace(/\/+$/, ""),
@@ -14,16 +15,40 @@ const BACKENDS = [
 const BASE = BACKENDS[0];
 const api = axios.create({ baseURL: BASE });
 
+// Attach JWT token from localStorage to every request
+api.interceptors.request.use((config) => {
+  const token = getStoredToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+
 // On network error or 5xx, retry once on the secondary backend.
-// 4xx responses (bad request, not found, etc.) are not backend failures — don't retry.
+// On 401, clear token and redirect to /login.
+// 4xx other than 401 are application errors — don't retry.
 if (BACKENDS[1]) {
   type FallbackConfig = InternalAxiosRequestConfig & { _fallback?: boolean };
   api.interceptors.response.use(undefined, async (error: AxiosError) => {
     const cfg = error.config as FallbackConfig;
+
+    if (error.response?.status === 401) {
+      localStorage.removeItem("paytrack_token");
+      window.location.href = "/login";
+      return Promise.reject(error);
+    }
+
     if (!cfg._fallback && (!error.response || error.response.status >= 500)) {
       cfg._fallback = true;
       cfg.baseURL = BACKENDS[1];
       return axios(cfg);
+    }
+    return Promise.reject(error);
+  });
+} else {
+  // No fallback configured — still handle 401 redirect
+  api.interceptors.response.use(undefined, (error: AxiosError) => {
+    if (error.response?.status === 401) {
+      localStorage.removeItem("paytrack_token");
+      window.location.href = "/login";
     }
     return Promise.reject(error);
   });
@@ -126,7 +151,9 @@ export const imageUrl = (filename: string | null | undefined): string => {
   return filename.startsWith("http") ? filename : `${BASE}/uploads/${filename}`;
 };
 
-// Route bill file access through the backend proxy so the browser always
-// receives Content-Disposition:inline regardless of how Cloudinary serves it.
-export const billProxyUrl = (paymentId: number): string =>
-  `${BASE}/api/payments/${paymentId}/bill?v=2`;
+// Bill endpoint is accessed by the browser directly (iframe / anchor), so the
+// JWT is passed as a query param since Authorization headers aren't available there.
+export const billProxyUrl = (paymentId: number): string => {
+  const token = getStoredToken() || "";
+  return `${BASE}/api/payments/${paymentId}/bill?v=2&token=${encodeURIComponent(token)}`;
+};

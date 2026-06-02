@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 import models, schemas
+from dependencies import get_current_user, get_current_user_from_token_or_query
 
 router = APIRouter(prefix="/api/payments", tags=["payments"])
 
@@ -72,8 +73,9 @@ def list_payments(
     date_from: Optional[datetime] = None,
     date_to: Optional[datetime] = None,
     db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
-    q = db.query(models.Payment)
+    q = db.query(models.Payment).filter(models.Payment.owner_id == current_user.id)
     if category_id is not None:
         q = q.filter(models.Payment.category_id == category_id)
     if trip_id is not None:
@@ -96,9 +98,14 @@ def list_payments(
 
 
 @router.post("", response_model=schemas.PaymentOut, status_code=201)
-def create_payment(body: schemas.PaymentCreate, db: Session = Depends(get_db)):
+def create_payment(
+    body: schemas.PaymentCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     splits_data = body.splits or []
     payment = models.Payment(
+        owner_id=current_user.id,
         amount=body.amount,
         description=body.description,
         merchant=body.merchant,
@@ -126,19 +133,33 @@ def create_payment(body: schemas.PaymentCreate, db: Session = Depends(get_db)):
     return _build_payment_out(payment)
 
 
-@router.get("/{payment_id}", response_model=schemas.PaymentOut)
-def get_payment(payment_id: int, db: Session = Depends(get_db)):
-    p = db.query(models.Payment).filter(models.Payment.id == payment_id).first()
+def _get_owned_payment(payment_id: int, current_user: models.User, db: Session) -> models.Payment:
+    p = db.query(models.Payment).filter(
+        models.Payment.id == payment_id,
+        models.Payment.owner_id == current_user.id,
+    ).first()
     if not p:
         raise HTTPException(404, "Payment not found")
-    return _build_payment_out(p)
+    return p
+
+
+@router.get("/{payment_id}", response_model=schemas.PaymentOut)
+def get_payment(
+    payment_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    return _build_payment_out(_get_owned_payment(payment_id, current_user, db))
 
 
 @router.put("/{payment_id}", response_model=schemas.PaymentOut)
-def update_payment(payment_id: int, body: schemas.PaymentUpdate, db: Session = Depends(get_db)):
-    p = db.query(models.Payment).filter(models.Payment.id == payment_id).first()
-    if not p:
-        raise HTTPException(404, "Payment not found")
+def update_payment(
+    payment_id: int,
+    body: schemas.PaymentUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    p = _get_owned_payment(payment_id, current_user, db)
 
     update_data = body.model_dump(exclude_none=True)
     splits_data = update_data.pop("splits", None)
@@ -146,7 +167,6 @@ def update_payment(payment_id: int, body: schemas.PaymentUpdate, db: Session = D
     for k, v in update_data.items():
         setattr(p, k, v)
 
-    # Handle trip_id explicitly so it can be cleared by passing null
     if "trip_id" in body.model_fields_set:
         p.trip_id = body.trip_id
 
@@ -170,10 +190,12 @@ def update_payment(payment_id: int, body: schemas.PaymentUpdate, db: Session = D
 
 
 @router.delete("/{payment_id}", status_code=204)
-def delete_payment(payment_id: int, db: Session = Depends(get_db)):
-    p = db.query(models.Payment).filter(models.Payment.id == payment_id).first()
-    if not p:
-        raise HTTPException(404, "Payment not found")
+def delete_payment(
+    payment_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    p = _get_owned_payment(payment_id, current_user, db)
     if p.bill_image_path:
         _delete_image(p.bill_image_path)
     db.delete(p)
@@ -181,21 +203,22 @@ def delete_payment(payment_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{payment_id}/image")
-async def upload_bill_image(payment_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)):
-    p = db.query(models.Payment).filter(models.Payment.id == payment_id).first()
-    if not p:
-        raise HTTPException(404, "Payment not found")
+async def upload_bill_image(
+    payment_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    p = _get_owned_payment(payment_id, current_user, db)
 
     ext = os.path.splitext(file.filename)[1].lower()
     if ext not in (".jpg", ".jpeg", ".png", ".webp", ".pdf"):
         raise HTTPException(400, "Unsupported file type")
 
-    # Delete old image before replacing
     if p.bill_image_path:
         _delete_image(p.bill_image_path)
 
     if _USE_CLOUDINARY and ext != ".pdf":
-        # Images go to Cloudinary (publicly accessible, no auth issues).
         result = cloudinary.uploader.upload(
             file.file,
             folder="paytrack",
@@ -205,13 +228,10 @@ async def upload_bill_image(payment_id: int, file: UploadFile = File(...), db: S
         p.bill_content = None
         p.bill_content_type = None
     elif ext == ".pdf":
-        # PDFs are stored directly in PostgreSQL as binary.
-        # Cloudinary blocks server-side fetches with 401 on this account plan,
-        # so storing in the DB is the only reliable way to serve PDFs.
         pdf_bytes = await file.read()
         p.bill_content = pdf_bytes
         p.bill_content_type = "application/pdf"
-        image_path = f"db:pdf:{file.filename}"   # sentinel — not a real path
+        image_path = f"db:pdf:{file.filename}"
     else:
         filename = f"{uuid.uuid4()}{ext}"
         os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -235,12 +255,14 @@ _MEDIA_TYPES = {
 
 
 @router.get("/{payment_id}/bill")
-async def get_bill(payment_id: int, db: Session = Depends(get_db)):
-    p = db.query(models.Payment).filter(models.Payment.id == payment_id).first()
-    if not p:
-        raise HTTPException(404, "Payment not found")
+async def get_bill(
+    payment_id: int,
+    v: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_from_token_or_query),
+):
+    p = _get_owned_payment(payment_id, current_user, db)
 
-    # PDF stored directly in DB — serve the bytes straight out
     if p.bill_content:
         return StreamingResponse(
             iter([p.bill_content]),
@@ -274,16 +296,13 @@ async def get_bill(payment_id: int, db: Session = Depends(get_db)):
 
 def _delete_image(path: str) -> None:
     if not path or path.startswith("db:"):
-        return  # DB-stored files are cleaned up by deleting the payment row
+        return
     if path.startswith("http"):
         if _USE_CLOUDINARY:
             try:
                 res_type = "raw" if "/raw/upload/" in path else "image"
                 after_upload = path.split("/upload/")[-1]
-                # Strip the version prefix (e.g. "v1748000000/")
                 after_upload = re.sub(r"^v\d+/", "", after_upload)
-                # For raw resources the extension is part of the public_id;
-                # for image resources Cloudinary ignores the extension.
                 public_id = after_upload if res_type == "raw" else os.path.splitext(after_upload)[0]
                 cloudinary.uploader.destroy(public_id, resource_type=res_type)
             except Exception:
@@ -300,7 +319,9 @@ def settle_split(
     split_id: int,
     body: schemas.SplitSettleUpdate,
     db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
+    _get_owned_payment(payment_id, current_user, db)  # ownership check
     split = (
         db.query(models.PaymentSplit)
         .filter(

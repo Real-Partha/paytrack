@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func, cast, Date
 from database import get_db, DATABASE_URL
 import models, schemas
+from dependencies import get_current_user
 
 _IS_PG = DATABASE_URL.startswith("postgresql")
 
@@ -12,7 +13,10 @@ router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
 
 @router.get("/overview", response_model=schemas.OverviewStats)
-def overview(db: Session = Depends(get_db)):
+def overview(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     now = datetime.utcnow()
     start_this = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     start_last = (start_this - timedelta(days=1)).replace(day=1)
@@ -20,7 +24,11 @@ def overview(db: Session = Depends(get_db)):
     def month_total(start, end):
         return (
             db.query(func.sum(models.Payment.amount))
-            .filter(models.Payment.date >= start, models.Payment.date < end)
+            .filter(
+                models.Payment.owner_id == current_user.id,
+                models.Payment.date >= start,
+                models.Payment.date < end,
+            )
             .scalar()
             or 0.0
         )
@@ -30,23 +38,38 @@ def overview(db: Session = Depends(get_db)):
 
     pending_owed = (
         db.query(func.sum(models.PaymentSplit.amount))
-        .filter(models.PaymentSplit.is_settled == False)
+        .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
+        .filter(
+            models.PaymentSplit.is_settled == False,
+            models.Payment.owner_id == current_user.id,
+        )
         .scalar()
         or 0.0
     )
 
     payments_this_month = (
         db.query(func.count(models.Payment.id))
-        .filter(models.Payment.date >= start_this)
+        .filter(
+            models.Payment.owner_id == current_user.id,
+            models.Payment.date >= start_this,
+        )
         .scalar()
         or 0
     )
 
     largest = (
-        db.query(func.max(models.Payment.amount)).scalar() or 0.0
+        db.query(func.max(models.Payment.amount))
+        .filter(models.Payment.owner_id == current_user.id)
+        .scalar()
+        or 0.0
     )
 
-    total_all = db.query(func.sum(models.Payment.amount)).scalar() or 0.0
+    total_all = (
+        db.query(func.sum(models.Payment.amount))
+        .filter(models.Payment.owner_id == current_user.id)
+        .scalar()
+        or 0.0
+    )
 
     return schemas.OverviewStats(
         total_this_month=total_this,
@@ -63,12 +86,13 @@ def spending_by_category(
     date_from: Optional[datetime] = None,
     date_to: Optional[datetime] = None,
     db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     q = db.query(
         models.Payment.category_id,
         func.sum(models.Payment.amount).label("total"),
         func.count(models.Payment.id).label("count"),
-    )
+    ).filter(models.Payment.owner_id == current_user.id)
     if date_from:
         q = q.filter(models.Payment.date >= date_from)
     if date_to:
@@ -100,6 +124,7 @@ def spending_by_category(
 def spending_over_time(
     days: int = Query(30, ge=7, le=365),
     db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     since = datetime.utcnow() - timedelta(days=days)
     day_expr = cast(models.Payment.date, Date) if _IS_PG else func.date(models.Payment.date)
@@ -108,7 +133,10 @@ def spending_over_time(
             day_expr.label("day"),
             func.sum(models.Payment.amount).label("total"),
         )
-        .filter(models.Payment.date >= since)
+        .filter(
+            models.Payment.owner_id == current_user.id,
+            models.Payment.date >= since,
+        )
         .group_by(day_expr)
         .order_by(day_expr)
         .all()
@@ -117,13 +145,17 @@ def spending_over_time(
 
 
 @router.get("/payment-methods", response_model=List[schemas.PaymentMethodSpend])
-def payment_method_breakdown(db: Session = Depends(get_db)):
+def payment_method_breakdown(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     rows = (
         db.query(
             models.Payment.payment_method_id,
             func.sum(models.Payment.amount).label("total"),
             func.count(models.Payment.id).label("count"),
         )
+        .filter(models.Payment.owner_id == current_user.id)
         .group_by(models.Payment.payment_method_id)
         .all()
     )
@@ -150,7 +182,11 @@ def payment_method_breakdown(db: Session = Depends(get_db)):
 
 
 @router.get("/monthly-comparison", response_model=List[schemas.TimeSeriesPoint])
-def monthly_comparison(months: int = Query(6, ge=2, le=24), db: Session = Depends(get_db)):
+def monthly_comparison(
+    months: int = Query(6, ge=2, le=24),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     month_expr = (
         func.to_char(models.Payment.date, "YYYY-MM") if _IS_PG
         else func.strftime("%Y-%m", models.Payment.date)
@@ -160,6 +196,7 @@ def monthly_comparison(months: int = Query(6, ge=2, le=24), db: Session = Depend
             month_expr.label("month"),
             func.sum(models.Payment.amount).label("total"),
         )
+        .filter(models.Payment.owner_id == current_user.id)
         .group_by(month_expr)
         .order_by(month_expr.desc())
         .limit(months)
@@ -169,14 +206,21 @@ def monthly_comparison(months: int = Query(6, ge=2, le=24), db: Session = Depend
 
 
 @router.get("/people-owed", response_model=List[schemas.PersonOwed])
-def people_owed(db: Session = Depends(get_db)):
+def people_owed(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     rows = (
         db.query(
             models.PaymentSplit.person_id,
             func.sum(models.PaymentSplit.amount).label("total"),
             func.count(models.PaymentSplit.id).label("cnt"),
         )
-        .filter(models.PaymentSplit.is_settled == False)
+        .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
+        .filter(
+            models.PaymentSplit.is_settled == False,
+            models.Payment.owner_id == current_user.id,
+        )
         .group_by(models.PaymentSplit.person_id)
         .all()
     )

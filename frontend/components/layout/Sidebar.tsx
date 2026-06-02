@@ -1,9 +1,10 @@
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, CreditCard, Users, Wallet,
-  BarChart3, Tag, ChevronRight, Zap, Plane,
+  BarChart3, Tag, ChevronRight, Zap, Plane, LogOut,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/lib/auth";
 
 const NAV = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard, gradient: "from-purple-500 to-violet-600" },
@@ -15,8 +16,37 @@ const NAV = [
   { href: "/categories", label: "Categories", icon: Tag, gradient: "from-fuchsia-500 to-purple-600" },
 ];
 
+function UserAvatar({ user }: { user: { display_name: string; avatar_url: string | null; avatar_color: string } }) {
+  if (user.avatar_url) {
+    return (
+      <img
+        src={user.avatar_url}
+        alt={user.display_name}
+        className="w-8 h-8 rounded-full object-cover"
+        referrerPolicy="no-referrer"
+      />
+    );
+  }
+  const initials = user.display_name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  return (
+    <div
+      className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white"
+      style={{ backgroundColor: user.avatar_color }}
+    >
+      {initials}
+    </div>
+  );
+}
+
 export default function Sidebar() {
   const { pathname } = useLocation();
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  function handleLogout() {
+    logout();
+    navigate("/login", { replace: true });
+  }
 
   return (
     <aside className="hidden lg:flex flex-col w-64 min-h-screen bg-bg-secondary border-r border-bg-border fixed left-0 top-0 z-40">
@@ -65,10 +95,25 @@ export default function Sidebar() {
         })}
       </nav>
 
-      {/* Footer */}
-      <div className="px-6 py-4 border-t border-bg-border">
-        <p className="text-xs text-gray-600">v1.0 · Local</p>
-      </div>
+      {/* User footer */}
+      {user && (
+        <div className="px-4 py-4 border-t border-bg-border">
+          <div className="flex items-center gap-3 px-2 py-2 rounded-xl hover:bg-bg-hover transition-colors group">
+            <UserAvatar user={user} />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-white truncate leading-tight">{user.display_name}</p>
+              <p className="text-[11px] text-gray-500 truncate">@{user.username}</p>
+            </div>
+            <button
+              onClick={handleLogout}
+              title="Sign out"
+              className="opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg hover:bg-red-500/20 text-gray-500 hover:text-red-400"
+            >
+              <LogOut size={14} />
+            </button>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

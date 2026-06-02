@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, CreditCard, Users, BarChart3, Plane,
-  MoreHorizontal, Wallet, Tag, X,
+  MoreHorizontal, Wallet, Tag, X, LogOut,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/lib/auth";
 
 const PRIMARY_NAV = [
   { href: "/", label: "Home", icon: LayoutDashboard },
@@ -21,9 +22,17 @@ const MORE_NAV = [
 
 export default function MobileNav() {
   const { pathname } = useLocation();
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
 
   const moreActive = MORE_NAV.some(({ href }) => pathname.startsWith(href));
+
+  function handleLogout() {
+    logout();
+    setMoreOpen(false);
+    navigate("/login", { replace: true });
+  }
 
   return (
     <>
@@ -48,7 +57,7 @@ export default function MobileNav() {
             <X size={18} />
           </button>
         </div>
-        <div className="grid grid-cols-2 gap-3 px-4 pb-6 pt-2">
+        <div className="grid grid-cols-2 gap-3 px-4 pb-4 pt-2">
           {MORE_NAV.map(({ href, label, icon: Icon }) => {
             const active = pathname.startsWith(href);
             return (
@@ -69,6 +78,22 @@ export default function MobileNav() {
             );
           })}
         </div>
+
+        {/* User + logout row in drawer */}
+        {user && (
+          <div className="px-4 pb-5 border-t border-bg-border pt-3">
+            <button
+              onClick={handleLogout}
+              className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-bg-card border border-bg-border text-gray-400 hover:text-red-400 hover:border-red-500/30 hover:bg-red-500/10 transition-colors"
+            >
+              <LogOut size={18} />
+              <div className="flex-1 text-left">
+                <p className="text-sm font-medium">{user.display_name}</p>
+                <p className="text-[11px] text-gray-500">Sign out</p>
+              </div>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Bottom bar */}

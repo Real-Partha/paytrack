@@ -1,7 +1,9 @@
-import { Routes, Route } from "react-router-dom";
+import { Navigate, Routes, Route } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
+import { useAuth } from "@/lib/auth";
 import Sidebar from "../components/layout/Sidebar";
 import MobileNav from "../components/layout/MobileNav";
+import LoginPage from "../app/login/page";
 import Dashboard from "../app/page";
 import PaymentsPage from "../app/payments/page";
 import NewPayment from "../app/payments/new/page";
@@ -16,7 +18,31 @@ import TripsPage from "../app/trips/page";
 import NewTrip from "../app/trips/new/page";
 import TripDetail from "../app/trips/[id]/page";
 
-export default function App() {
+const TOAST_OPTS = {
+  style: {
+    background: "#111122",
+    color: "#fff",
+    border: "1px solid rgba(124,58,237,0.3)",
+    borderRadius: "12px",
+    fontSize: "14px",
+  },
+  success: { iconTheme: { primary: "#10b981", secondary: "#fff" } },
+  error: { iconTheme: { primary: "#ef4444", secondary: "#fff" } },
+} as const;
+
+function ProtectedLayout() {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="bg-bg-primary min-h-screen flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!user) return <Navigate to="/login" replace />;
+
   return (
     <div className="bg-bg-primary text-white antialiased min-h-screen">
       <Sidebar />
@@ -38,24 +64,18 @@ export default function App() {
         </Routes>
       </main>
       <MobileNav />
-      <Toaster
-        position="top-right"
-        toastOptions={{
-          style: {
-            background: "#111122",
-            color: "#fff",
-            border: "1px solid rgba(124,58,237,0.3)",
-            borderRadius: "12px",
-            fontSize: "14px",
-          },
-          success: {
-            iconTheme: { primary: "#10b981", secondary: "#fff" },
-          },
-          error: {
-            iconTheme: { primary: "#ef4444", secondary: "#fff" },
-          },
-        }}
-      />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <>
+      <Toaster position="top-right" toastOptions={TOAST_OPTS} />
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/*" element={<ProtectedLayout />} />
+      </Routes>
+    </>
   );
 }
