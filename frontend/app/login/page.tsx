@@ -63,7 +63,7 @@ export default function LoginPage() {
               theme="filled_black"
               shape="rectangular"
               size="large"
-              text="signin_with_google"
+              text="signin_with"
               logo_alignment="left"
             />
           </div>
