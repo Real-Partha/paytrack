@@ -1,13 +1,33 @@
-import axios from "axios";
+import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
 import type {
   Payment, Person, PaymentMethod, Category,
   OverviewStats, CategorySpend, TimeSeriesPoint,
   PaymentMethodSpend, PersonOwed, Split, Trip, TripMember,
 } from "./types";
 
-const BASE = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+// BACKENDS[0] = primary (Koyeb), BACKENDS[1] = fallback (Render)
+const BACKENDS = [
+  (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/+$/, ""),
+  (import.meta.env.VITE_API_URL_FALLBACK || "").replace(/\/+$/, ""),
+].filter(Boolean);
 
+const BASE = BACKENDS[0];
 const api = axios.create({ baseURL: BASE });
+
+// On network error or 5xx, retry once on the secondary backend.
+// 4xx responses (bad request, not found, etc.) are not backend failures — don't retry.
+if (BACKENDS[1]) {
+  type FallbackConfig = InternalAxiosRequestConfig & { _fallback?: boolean };
+  api.interceptors.response.use(undefined, async (error: AxiosError) => {
+    const cfg = error.config as FallbackConfig;
+    if (!cfg._fallback && (!error.response || error.response.status >= 500)) {
+      cfg._fallback = true;
+      cfg.baseURL = BACKENDS[1];
+      return axios(cfg);
+    }
+    return Promise.reject(error);
+  });
+}
 
 // ── Payments ──────────────────────────────────────────────────────────────────
 export const paymentsApi = {
