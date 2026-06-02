@@ -109,4 +109,4 @@ export const imageUrl = (filename: string | null | undefined): string => {
 // Route bill file access through the backend proxy so the browser always
 // receives Content-Disposition:inline regardless of how Cloudinary serves it.
 export const billProxyUrl = (paymentId: number): string =>
-  `${BASE}/api/payments/${paymentId}/bill`;
+  `${BASE}/api/payments/${paymentId}/bill?v=2`;

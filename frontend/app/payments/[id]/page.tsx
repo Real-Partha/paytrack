@@ -251,14 +251,27 @@ export default function PaymentDetail() {
             </div>
 
             {isPdf ? (
-              <div className="rounded-xl overflow-hidden border border-bg-border bg-bg-card">
-                <iframe
-                  src={proxyUrl}
-                  title="PDF Bill"
-                  className="w-full"
-                  style={{ height: "500px", border: "none" }}
-                />
-              </div>
+              <>
+                {/* Desktop — embed PDF in iframe */}
+                <div className="hidden md:block rounded-xl overflow-hidden border border-bg-border bg-bg-card">
+                  <iframe
+                    src={proxyUrl}
+                    title="PDF Bill"
+                    className="w-full"
+                    style={{ height: "500px", border: "none" }}
+                  />
+                </div>
+                {/* Mobile — iOS Safari cannot render PDFs inside iframes */}
+                <a
+                  href={proxyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="md:hidden flex items-center justify-center gap-2 w-full py-5 rounded-xl bg-red-500/10 hover:bg-red-500/20 active:bg-red-500/30 border border-red-500/20 text-red-400 font-medium transition-all"
+                >
+                  <FileType size={18} />
+                  Tap to open PDF
+                </a>
+              </>
             ) : (
               <div
                 className="rounded-xl overflow-hidden cursor-pointer"
