@@ -69,8 +69,6 @@ export default function LoginPage() {
           </div>
 
           <p className="text-xs text-gray-600 text-center mt-6">
-            Only authorised accounts can sign in.
-            <br />
             Email/password login coming soon.
           </p>
         </div>
