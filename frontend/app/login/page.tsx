@@ -259,7 +259,7 @@ function OtpInput({
   disabled: boolean;
 }) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
-  const digits = value.padEnd(6, "").split("").slice(0, 6);
+  const digits = Array.from({ length: 6 }, (_, i) => value[i] ?? "");
 
   function focus(i: number) {
     refs.current[i]?.focus();
