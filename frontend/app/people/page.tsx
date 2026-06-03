@@ -442,15 +442,18 @@ export default function PeoplePage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="font-semibold text-white text-lg">{person.name}</h3>
                   {person.linked_user && (
-                    <ShieldCheck size={15} className="text-emerald-400 flex-shrink-0" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/25 text-emerald-400 text-[10px] font-semibold tracking-wide">
+                      <ShieldCheck size={10} />
+                      PayTrack User
+                    </span>
                   )}
                 </div>
 
                 {person.linked_user && (
-                  <p className="text-xs text-emerald-400/80 font-medium mt-0.5">
+                  <p className="text-xs text-gray-500 font-medium mt-0.5">
                     @{person.linked_user.username}
                   </p>
                 )}
