@@ -20,10 +20,31 @@ class UserOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class UserPublicOut(BaseModel):
+    id: int
+    username: str
+    display_name: str
+    avatar_url: Optional[str] = None
+    avatar_color: str
+
+    model_config = {"from_attributes": True}
+
+
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserOut
+
+
+class UpdateProfileRequest(BaseModel):
+    display_name: Optional[str] = None
+    username: Optional[str] = None
+    avatar_color: Optional[str] = None
+
+
+class UsernameCheckOut(BaseModel):
+    available: bool
+    username: str
 
 
 # ── Person ──────────────────────────────────────────────────────────────────
@@ -39,6 +60,10 @@ class PersonCreate(PersonBase):
     pass
 
 
+class LinkPersonRequest(BaseModel):
+    username: str
+
+
 class PersonUpdate(BaseModel):
     name: Optional[str] = None
     phone: Optional[str] = None
@@ -51,6 +76,8 @@ class PersonOut(PersonBase):
     id: int
     created_at: datetime
     total_owed: Optional[float] = 0.0
+    linked_user_id: Optional[int] = None
+    linked_user: Optional[UserPublicOut] = None
 
     model_config = {"from_attributes": True}
 

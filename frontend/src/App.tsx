@@ -17,6 +17,7 @@ import AnalyticsPage from "../app/analytics/page";
 import TripsPage from "../app/trips/page";
 import NewTrip from "../app/trips/new/page";
 import TripDetail from "../app/trips/[id]/page";
+import ProfilePage from "../app/profile/page";
 
 const TOAST_OPTS = {
   style: {
@@ -61,6 +62,7 @@ function ProtectedLayout() {
           <Route path="/trips" element={<TripsPage />} />
           <Route path="/trips/new" element={<NewTrip />} />
           <Route path="/trips/:id" element={<TripDetail />} />
+          <Route path="/profile" element={<ProfilePage />} />
         </Routes>
       </main>
       <MobileNav />

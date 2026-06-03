@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { Plus, Users, Pencil, Trash2, Phone, Mail, ChevronDown, Search } from "lucide-react";
+import {
+  Plus, Users, Pencil, Trash2, Phone, Mail, ChevronDown, Search,
+  Link2, Link2Off, ShieldCheck, Loader2, Check, X, AtSign,
+} from "lucide-react";
 import Button from "@/components/ui/Button";
 import Modal from "@/components/ui/Modal";
 import Avatar from "@/components/ui/Avatar";
@@ -9,9 +12,9 @@ import PageHeader from "@/components/ui/PageHeader";
 import Input from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Input";
 import GlassCard from "@/components/ui/GlassCard";
-import { peopleApi } from "@/lib/api";
-import type { Person } from "@/lib/types";
-import { formatCurrency, avatarColor } from "@/lib/utils";
+import { peopleApi, usersApi } from "@/lib/api";
+import type { Person, LinkedUser } from "@/lib/types";
+import { formatCurrency, avatarColor, cn } from "@/lib/utils";
 import toast from "react-hot-toast";
 import { useForm } from "react-hook-form";
 
@@ -77,6 +80,166 @@ function parsePhone(phone: string): { code: string; number: string } {
   return { code: "+91", number: phone };
 }
 
+function LinkedUserAvatar({ user }: { user: LinkedUser }) {
+  if (user.avatar_url) {
+    return (
+      <img
+        src={user.avatar_url}
+        alt={user.display_name}
+        className="w-12 h-12 rounded-full object-cover ring-2 ring-emerald-500/30"
+        referrerPolicy="no-referrer"
+      />
+    );
+  }
+  const initials = user.display_name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  return (
+    <div
+      className="w-12 h-12 rounded-full flex items-center justify-center text-sm font-bold text-white ring-2 ring-emerald-500/30"
+      style={{ backgroundColor: user.avatar_color }}
+    >
+      {initials}
+    </div>
+  );
+}
+
+type CheckState = "idle" | "searching" | "found" | "notfound";
+
+interface LinkModalProps {
+  person: Person;
+  onClose: () => void;
+  onLinked: (updated: Person) => void;
+}
+
+function LinkModal({ person, onClose, onLinked }: LinkModalProps) {
+  const [inputUsername, setInputUsername] = useState("");
+  const [checkState, setCheckState] = useState<CheckState>("idle");
+  const [foundUser, setFoundUser] = useState<LinkedUser | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const search = useCallback((val: string) => {
+    const clean = val.toLowerCase().replace(/^@/, "").trim();
+    if (!clean || clean.length < 3) {
+      setCheckState("idle");
+      setFoundUser(null);
+      return;
+    }
+    setCheckState("searching");
+    setFoundUser(null);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(async () => {
+      try {
+        const user = await usersApi.lookupByUsername(clean);
+        setFoundUser(user);
+        setCheckState("found");
+      } catch {
+        setCheckState("notfound");
+        setFoundUser(null);
+      }
+    }, 700);
+  }, []);
+
+  function handleInput(e: React.ChangeEvent<HTMLInputElement>) {
+    const val = e.target.value;
+    setInputUsername(val);
+    search(val);
+  }
+
+  async function handleConfirm() {
+    if (!foundUser) return;
+    setConfirming(true);
+    try {
+      const updated = await peopleApi.link(person.id, foundUser.username);
+      onLinked(updated);
+      toast.success(`Linked to @${foundUser.username}!`);
+      onClose();
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      toast.error(msg || "Failed to link account");
+    } finally {
+      setConfirming(false);
+    }
+  }
+
+  return (
+    <div className="p-6 space-y-5">
+      <div className="space-y-1">
+        <p className="text-sm text-gray-300">
+          Enter the <span className="text-purple-400 font-medium">@username</span> of the PayTrack account you want to link to <span className="text-white font-semibold">{person.name}</span>.
+        </p>
+        <p className="text-xs text-gray-500">They must have signed up with PayTrack first.</p>
+      </div>
+
+      {/* Username input */}
+      <div className="relative">
+        <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500">
+          <AtSign size={15} />
+        </span>
+        <input
+          autoFocus
+          value={inputUsername}
+          onChange={handleInput}
+          placeholder="username"
+          maxLength={30}
+          className={cn(
+            "w-full bg-bg-hover border rounded-xl pl-10 pr-10 py-3 text-white text-sm placeholder:text-gray-600 outline-none transition-colors",
+            checkState === "found" ? "border-emerald-500/50" : "border-bg-border focus:border-purple-500/50",
+            checkState === "notfound" ? "border-red-500/30" : "",
+          )}
+        />
+        <div className="absolute right-3 top-1/2 -translate-y-1/2">
+          {checkState === "searching" && <Loader2 size={15} className="text-gray-400 animate-spin" />}
+          {checkState === "found" && <Check size={15} className="text-emerald-400" />}
+          {checkState === "notfound" && <X size={15} className="text-red-400" />}
+        </div>
+      </div>
+
+      {checkState === "notfound" && (
+        <p className="text-xs text-red-400">No PayTrack user found with that username.</p>
+      )}
+
+      {/* Preview card */}
+      {foundUser && checkState === "found" && (
+        <div className="bg-bg-card border border-emerald-500/20 rounded-2xl p-4 space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
+          <p className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">Found — is this the right person?</p>
+          <div className="flex items-center gap-3">
+            <LinkedUserAvatar user={foundUser} />
+            <div>
+              <p className="font-semibold text-white">{foundUser.display_name}</p>
+              <p className="text-sm text-gray-400">@{foundUser.username}</p>
+            </div>
+          </div>
+          <div className="flex gap-3">
+            <button
+              onClick={onClose}
+              className="flex-1 py-2.5 rounded-xl border border-bg-border text-gray-400 text-sm hover:text-white hover:border-gray-600 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleConfirm}
+              disabled={confirming}
+              className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white text-sm font-semibold transition-all flex items-center justify-center gap-2"
+            >
+              {confirming ? <Loader2 size={14} className="animate-spin" /> : <Link2 size={14} />}
+              {confirming ? "Linking…" : "Yes, link this account"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {checkState === "idle" && (
+        <button
+          onClick={onClose}
+          className="w-full py-2.5 rounded-xl border border-bg-border text-gray-400 text-sm hover:text-white transition-colors"
+        >
+          Cancel
+        </button>
+      )}
+    </div>
+  );
+}
+
 interface FormData {
   name: string;
   email: string;
@@ -91,8 +254,10 @@ export default function PeoplePage() {
   const [selectedColor, setSelectedColor] = useState(COLORS[0]);
   const [saving, setSaving] = useState(false);
   const [previewName, setPreviewName] = useState("AB");
+  const [linkPerson, setLinkPerson] = useState<Person | null>(null);
+  const [unlinkingId, setUnlinkingId] = useState<number | null>(null);
 
-  // Phone state — handled separately from react-hook-form
+  // Phone state
   const [dialCode, setDialCode] = useState("+91");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [showCountryDrop, setShowCountryDrop] = useState(false);
@@ -106,7 +271,6 @@ export default function PeoplePage() {
   const load = () => peopleApi.list().then(setPeople).finally(() => setLoading(false));
   useEffect(() => { load(); }, []);
 
-  // Close dropdown on click outside
   useEffect(() => {
     if (!showCountryDrop) return;
     function onMouseDown(e: MouseEvent) {
@@ -178,6 +342,24 @@ export default function PeoplePage() {
     load();
   }
 
+  async function handleUnlink(person: Person, e: React.MouseEvent) {
+    e.preventDefault();
+    setUnlinkingId(person.id);
+    try {
+      const updated = await peopleApi.unlink(person.id);
+      setPeople((prev) => prev.map((p) => p.id === person.id ? updated : p));
+      toast.success("Account unlinked");
+    } catch {
+      toast.error("Failed to unlink");
+    } finally {
+      setUnlinkingId(null);
+    }
+  }
+
+  function handleLinked(updated: Person) {
+    setPeople((prev) => prev.map((p) => p.id === updated.id ? updated : p));
+  }
+
   const totalOwed = people.reduce((s, p) => s + p.total_owed, 0);
 
   const filteredCountries = countrySearch
@@ -215,8 +397,36 @@ export default function PeoplePage() {
             <Link key={person.id} to={`/people/${person.id}`}>
               <GlassCard className="hover:shadow-card group cursor-pointer p-5">
                 <div className="flex items-start justify-between mb-4">
-                  <Avatar name={person.name} color={person.avatar_color} size="lg" />
+                  <div className="relative">
+                    <Avatar name={person.name} color={person.avatar_color} size="lg" />
+                    {person.linked_user && (
+                      <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 flex items-center justify-center ring-2 ring-bg-secondary">
+                        <ShieldCheck size={11} className="text-white" />
+                      </div>
+                    )}
+                  </div>
                   <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    {person.linked_user ? (
+                      <button
+                        onClick={(e) => handleUnlink(person, e)}
+                        disabled={unlinkingId === person.id}
+                        title="Unlink account"
+                        className="w-8 h-8 rounded-lg bg-bg-hover hover:bg-red-500/20 flex items-center justify-center text-gray-400 hover:text-red-400 transition-all"
+                      >
+                        {unlinkingId === person.id
+                          ? <Loader2 size={13} className="animate-spin" />
+                          : <Link2Off size={13} />
+                        }
+                      </button>
+                    ) : (
+                      <button
+                        onClick={(e) => { e.preventDefault(); setLinkPerson(person); }}
+                        title="Link PayTrack account"
+                        className="w-8 h-8 rounded-lg bg-bg-hover hover:bg-purple-500/20 flex items-center justify-center text-gray-400 hover:text-purple-400 transition-all"
+                      >
+                        <Link2 size={13} />
+                      </button>
+                    )}
                     <button
                       onClick={(e) => openEdit(person, e)}
                       className="w-8 h-8 rounded-lg bg-bg-hover hover:bg-purple-500/20 flex items-center justify-center text-gray-400 hover:text-purple-400 transition-all"
@@ -232,7 +442,19 @@ export default function PeoplePage() {
                   </div>
                 </div>
 
-                <h3 className="font-semibold text-white text-lg">{person.name}</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-semibold text-white text-lg">{person.name}</h3>
+                  {person.linked_user && (
+                    <ShieldCheck size={15} className="text-emerald-400 flex-shrink-0" />
+                  )}
+                </div>
+
+                {person.linked_user && (
+                  <p className="text-xs text-emerald-400/80 font-medium mt-0.5">
+                    @{person.linked_user.username}
+                  </p>
+                )}
+
                 {person.phone && (
                   <div className="flex items-center gap-2 mt-1.5 text-xs text-gray-500">
                     <Phone size={11} /> {person.phone}
@@ -263,7 +485,6 @@ export default function PeoplePage() {
       {/* Add/Edit Modal */}
       <Modal open={modalOpen} onClose={() => { setModalOpen(false); setShowCountryDrop(false); }} title={editPerson ? "Edit Person" : "Add Person"}>
         <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-5">
-          {/* Avatar Color */}
           <div className="space-y-2">
             <p className="text-xs font-medium text-gray-400 uppercase tracking-wider">Avatar Color</p>
             <div className="flex gap-2 flex-wrap">
@@ -293,11 +514,9 @@ export default function PeoplePage() {
             })}
           />
 
-          {/* Phone with country code picker */}
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-gray-400 uppercase tracking-wider">Phone</label>
             <div className="flex rounded-xl border border-bg-border bg-bg-hover overflow-visible focus-within:border-purple-500/50 transition-colors">
-              {/* Country code trigger */}
               <button
                 ref={triggerRef}
                 type="button"
@@ -308,8 +527,6 @@ export default function PeoplePage() {
                 <span className="text-sm font-medium text-white font-mono">{dialCode}</span>
                 <ChevronDown size={12} className="text-gray-500" />
               </button>
-
-              {/* Phone number input */}
               <input
                 type="tel"
                 value={phoneNumber}
@@ -334,7 +551,22 @@ export default function PeoplePage() {
         </form>
       </Modal>
 
-      {/* Country code dropdown — portaled to body to escape modal overflow */}
+      {/* Link Account Modal */}
+      {linkPerson && (
+        <Modal
+          open={true}
+          onClose={() => setLinkPerson(null)}
+          title={`Link Account — ${linkPerson.name}`}
+        >
+          <LinkModal
+            person={linkPerson}
+            onClose={() => setLinkPerson(null)}
+            onLinked={handleLinked}
+          />
+        </Modal>
+      )}
+
+      {/* Country code dropdown */}
       {showCountryDrop && dropdownPos && createPortal(
         <div
           ref={dropdownRef}
@@ -347,7 +579,6 @@ export default function PeoplePage() {
           }}
           className="bg-bg-secondary border border-bg-border rounded-xl shadow-card overflow-hidden"
         >
-          {/* Search */}
           <div className="p-2 border-b border-bg-border">
             <div className="relative">
               <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
@@ -360,7 +591,6 @@ export default function PeoplePage() {
               />
             </div>
           </div>
-          {/* List */}
           <div className="overflow-y-auto max-h-52">
             {filteredCountries.length === 0 ? (
               <p className="text-center text-xs text-gray-500 py-4">No results</p>
@@ -370,7 +600,7 @@ export default function PeoplePage() {
                   key={`${c.flag}-${c.code}-${c.name}`}
                   type="button"
                   onMouseDown={(e) => {
-                    e.preventDefault(); // prevent blur on the phone input
+                    e.preventDefault();
                     setDialCode(c.code);
                     setShowCountryDrop(false);
                     setCountrySearch("");

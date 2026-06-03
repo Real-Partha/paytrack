@@ -2,8 +2,9 @@ import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
 import type {
   Payment, Person, PaymentMethod, Category,
   OverviewStats, CategorySpend, TimeSeriesPoint,
-  PaymentMethodSpend, PersonOwed, Split, Trip, TripMember,
+  PaymentMethodSpend, PersonOwed, Split, Trip, TripMember, LinkedUser,
 } from "./types";
+import type { AuthUser } from "./auth";
 import { getStoredToken } from "./auth";
 
 // BACKENDS[0] = primary (Cloud Run/GCP), BACKENDS[1] = fallback (Render)
@@ -54,6 +55,33 @@ if (BACKENDS[1]) {
   });
 }
 
+// ── Auth / Profile ────────────────────────────────────────────────────────────
+export const authApi = {
+  me: () => api.get<AuthUser>("/auth/me").then((r) => r.data),
+
+  updateProfile: (data: { display_name?: string; username?: string; avatar_color?: string }) =>
+    api.patch<AuthUser>("/auth/me", data).then((r) => r.data),
+
+  uploadAvatar: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return api.post<AuthUser>("/auth/me/avatar", form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    }).then((r) => r.data);
+  },
+
+  checkUsername: (username: string) =>
+    api.get<{ available: boolean; username: string }>("/auth/check-username", {
+      params: { username },
+    }).then((r) => r.data),
+};
+
+// ── Users ─────────────────────────────────────────────────────────────────────
+export const usersApi = {
+  lookupByUsername: (username: string) =>
+    api.get<LinkedUser>(`/api/users/lookup/${encodeURIComponent(username)}`).then((r) => r.data),
+};
+
 // ── Payments ──────────────────────────────────────────────────────────────────
 export const paymentsApi = {
   list: (params?: Record<string, unknown>) =>
@@ -94,6 +122,12 @@ export const peopleApi = {
   delete: (id: number) => api.delete(`/api/people/${id}`),
   getSplits: (id: number, settled?: boolean) =>
     api.get<Split[]>(`/api/people/${id}/splits`, { params: { settled } }).then((r) => r.data),
+
+  link: (personId: number, username: string) =>
+    api.post<Person>(`/api/people/${personId}/link`, { username }).then((r) => r.data),
+
+  unlink: (personId: number) =>
+    api.delete<Person>(`/api/people/${personId}/link`).then((r) => r.data),
 };
 
 // ── Payment Methods ───────────────────────────────────────────────────────────

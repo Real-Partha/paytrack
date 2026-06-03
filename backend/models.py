@@ -18,7 +18,7 @@ class User(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     payments = relationship("Payment", back_populates="owner")
-    people = relationship("Person", back_populates="owner")
+    people = relationship("Person", foreign_keys="Person.owner_id", back_populates="owner")
     payment_methods = relationship("PaymentMethod", back_populates="owner")
     categories = relationship("Category", back_populates="owner")
     trips = relationship("Trip", back_populates="owner")
@@ -33,9 +33,11 @@ class Person(Base):
     email = Column(String, nullable=True)
     avatar_color = Column(String, default="#7c3aed")
     notes = Column(Text, nullable=True)
+    linked_user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
-    owner = relationship("User", back_populates="people")
+    owner = relationship("User", foreign_keys=[owner_id], back_populates="people")
+    linked_user = relationship("User", foreign_keys=[linked_user_id])
     splits = relationship("PaymentSplit", back_populates="person")
     trip_memberships = relationship("TripMember", back_populates="person")
 

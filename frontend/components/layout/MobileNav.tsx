@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, CreditCard, Users, BarChart3, Plane,
-  MoreHorizontal, Wallet, Tag, X, LogOut,
+  MoreHorizontal, Wallet, Tag, X, LogOut, UserCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
@@ -18,6 +18,7 @@ const PRIMARY_NAV = [
 const MORE_NAV = [
   { href: "/payment-methods", label: "Pay Methods", icon: Wallet },
   { href: "/categories", label: "Categories", icon: Tag },
+  { href: "/profile", label: "Profile", icon: UserCircle },
 ];
 
 export default function MobileNav() {

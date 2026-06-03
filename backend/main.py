@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from database import engine, DATABASE_URL
 import models
-from routers import payments, people, payment_methods, categories, analytics, trips
+from routers import payments, people, payment_methods, categories, analytics, trips, users
 from routers.auth import router as auth_router
 
 models.Base.metadata.create_all(bind=engine)
@@ -35,6 +35,8 @@ def _migrate():
 
             if "owner_id" not in _cols("people"):
                 conn.execute(text("ALTER TABLE people ADD COLUMN owner_id INTEGER"))
+            if "linked_user_id" not in _cols("people"):
+                conn.execute(text("ALTER TABLE people ADD COLUMN linked_user_id INTEGER"))
             if "owner_id" not in _cols("payment_methods"):
                 conn.execute(text("ALTER TABLE payment_methods ADD COLUMN owner_id INTEGER"))
             if "owner_id" not in _cols("categories"):
@@ -47,6 +49,7 @@ def _migrate():
             conn.execute(text("ALTER TABLE payments ADD COLUMN IF NOT EXISTS bill_content_type VARCHAR"))
             conn.execute(text("ALTER TABLE payments ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
             conn.execute(text("ALTER TABLE people ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
+            conn.execute(text("ALTER TABLE people ADD COLUMN IF NOT EXISTS linked_user_id INTEGER REFERENCES users(id)"))
             conn.execute(text("ALTER TABLE payment_methods ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
             conn.execute(text("ALTER TABLE categories ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
             conn.execute(text("ALTER TABLE trips ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
@@ -79,6 +82,7 @@ app.include_router(payment_methods.router)
 app.include_router(categories.router)
 app.include_router(analytics.router)
 app.include_router(trips.router)
+app.include_router(users.router)
 
 
 @app.get("/")

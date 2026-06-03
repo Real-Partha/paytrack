@@ -23,6 +23,9 @@ def _person_out(person: models.Person, current_user: models.User, db: Session) -
     )
     data = schemas.PersonOut.model_validate(person)
     data.total_owed = total_owed
+    if person.linked_user:
+        data.linked_user = schemas.UserPublicOut.model_validate(person.linked_user)
+        data.linked_user_id = person.linked_user_id
     return data
 
 
@@ -97,6 +100,39 @@ def delete_person(
     person = _get_owned_person(person_id, current_user, db)
     db.delete(person)
     db.commit()
+
+
+@router.post("/{person_id}/link", response_model=schemas.PersonOut)
+def link_person(
+    person_id: int,
+    body: schemas.LinkPersonRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    person = _get_owned_person(person_id, current_user, db)
+    username = body.username.lower().strip()
+    linked = db.query(models.User).filter(models.User.username == username).first()
+    if not linked:
+        raise HTTPException(404, f"No user found with username @{username}")
+    if linked.id == current_user.id:
+        raise HTTPException(400, "You cannot link yourself")
+    person.linked_user_id = linked.id
+    db.commit()
+    db.refresh(person)
+    return _person_out(person, current_user, db)
+
+
+@router.delete("/{person_id}/link", response_model=schemas.PersonOut)
+def unlink_person(
+    person_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    person = _get_owned_person(person_id, current_user, db)
+    person.linked_user_id = None
+    db.commit()
+    db.refresh(person)
+    return _person_out(person, current_user, db)
 
 
 @router.get("/{person_id}/splits", response_model=List[schemas.SplitOut])

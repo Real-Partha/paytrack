@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, CreditCard, Users, Wallet,
   BarChart3, Tag, ChevronRight, Zap, Plane, LogOut,
@@ -98,16 +98,21 @@ export default function Sidebar() {
       {/* User footer */}
       {user && (
         <div className="px-4 py-4 border-t border-bg-border">
-          <div className="flex items-center gap-3 px-2 py-2 rounded-xl hover:bg-bg-hover transition-colors group">
-            <UserAvatar user={user} />
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-white truncate leading-tight">{user.display_name}</p>
-              <p className="text-[11px] text-gray-500 truncate">@{user.username}</p>
-            </div>
+          <div className="flex items-center gap-2 group">
+            <NavLink
+              to="/profile"
+              className="flex items-center gap-3 flex-1 min-w-0 px-2 py-2 rounded-xl hover:bg-bg-hover transition-colors"
+            >
+              <UserAvatar user={user} />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-white truncate leading-tight">{user.display_name}</p>
+                <p className="text-[11px] text-gray-500 truncate">@{user.username}</p>
+              </div>
+            </NavLink>
             <button
               onClick={handleLogout}
               title="Sign out"
-              className="opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg hover:bg-red-500/20 text-gray-500 hover:text-red-400"
+              className="opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg hover:bg-red-500/20 text-gray-500 hover:text-red-400 flex-shrink-0"
             >
               <LogOut size={14} />
             </button>

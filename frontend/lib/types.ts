@@ -1,3 +1,11 @@
+export interface LinkedUser {
+  id: number;
+  username: string;
+  display_name: string;
+  avatar_url: string | null;
+  avatar_color: string;
+}
+
 export interface Person {
   id: number;
   name: string;
@@ -7,6 +15,8 @@ export interface Person {
   notes?: string;
   total_owed: number;
   created_at: string;
+  linked_user_id?: number | null;
+  linked_user?: LinkedUser | null;
 }
 
 export interface PaymentMethod {
