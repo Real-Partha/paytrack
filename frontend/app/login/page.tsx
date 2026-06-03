@@ -517,12 +517,13 @@ export default function LoginPage() {
     setLoading(true);
     try {
       if (isSignup) {
-        // Move to profile setup; OTP is verified on final signup call
-        setStage("profile");
-        // Suggest username from email
+        // Validate OTP first (without consuming it) before moving to profile
+        await authApi.checkOtp(email.trim().toLowerCase(), otp);
+        // OTP is valid — move to profile setup
         const suggested = email.split("@")[0].toLowerCase().replace(/[^a-z0-9_]/g, "_").slice(0, 28);
         setUsername(suggested);
         checkUsernameAvail(suggested);
+        setStage("profile");
       } else {
         const data = await authApi.verifyLoginOtp(email.trim().toLowerCase(), otp);
         setMascotMood("happy");
@@ -862,6 +863,13 @@ export default function LoginPage() {
                   exit="exit"
                   transition={{ duration: 0.28 }}
                 >
+                  <button
+                    onClick={() => { setStage("otp"); setOtp(""); }}
+                    className="flex items-center gap-1.5 text-gray-500 hover:text-white text-xs mb-4 transition-colors"
+                  >
+                    <ArrowLeft size={13} /> Back to code
+                  </button>
+
                   <div className="text-center mb-5">
                     <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/25 text-emerald-400 text-xs font-semibold mb-3">
                       <Sparkles size={11} />

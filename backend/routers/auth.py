@@ -191,8 +191,8 @@ def send_otp(body: schemas.OtpSendRequest, db: Session = Depends(get_db)):
     return schemas.OtpSendResponse(message="OTP sent", is_new_user=existing is None)
 
 
-def _consume_otp(email: str, otp: str, flow: str) -> None:
-    """Validate and consume an OTP. Raises HTTPException on failure."""
+def _validate_otp(email: str, otp: str, flow: str, consume: bool = True) -> None:
+    """Validate an OTP. If consume=True, removes it from store after success."""
     entry = _otp_store.get(email)
     if not entry:
         raise HTTPException(400, "No OTP found for this email. Please request a new code.")
@@ -206,8 +206,23 @@ def _consume_otp(email: str, otp: str, flow: str) -> None:
         _otp_store.pop(email, None)
         raise HTTPException(429, "Too many incorrect attempts. Please request a new code.")
     if entry["code"] != otp.strip():
-        raise HTTPException(400, f"Incorrect OTP. {5 - entry['attempts'] + 1} attempts remaining.")
-    _otp_store.pop(email, None)
+        remaining = max(0, 5 - entry["attempts"] + 1)
+        raise HTTPException(400, f"Incorrect code. {remaining} attempt{'s' if remaining != 1 else ''} remaining.")
+    if consume:
+        _otp_store.pop(email, None)
+
+
+# Keep old name as alias for login path
+def _consume_otp(email: str, otp: str, flow: str) -> None:
+    _validate_otp(email, otp, flow, consume=True)
+
+
+@router.post("/otp/check")
+def check_otp(body: schemas.OtpVerifyLoginRequest, db: Session = Depends(get_db)):
+    """Pre-validate OTP without consuming it. Used before the signup profile step."""
+    email = body.email.lower().strip()
+    _validate_otp(email, body.otp, "signup", consume=False)
+    return {"ok": True}
 
 
 @router.post("/otp/verify/login", response_model=schemas.TokenOut)

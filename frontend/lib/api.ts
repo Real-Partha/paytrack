@@ -93,6 +93,9 @@ export const authApi = {
     axios.get<{ available: boolean; username: string }>(`${BASE}/auth/check-username-public`, {
       params: { username },
     }).then((r) => r.data),
+
+  checkOtp: (email: string, otp: string) =>
+    axios.post<{ ok: boolean }>(`${BASE}/auth/otp/check`, { email, otp }).then((r) => r.data),
 };
 
 // ── Users ─────────────────────────────────────────────────────────────────────
