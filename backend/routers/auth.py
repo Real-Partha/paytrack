@@ -19,8 +19,9 @@ from dependencies import get_current_user
 _USE_CLOUDINARY = bool(os.getenv("CLOUDINARY_URL"))
 _USERNAME_RE = re.compile(r"^[a-z0-9_]{3,30}$")
 
-RESEND_API_KEY = os.getenv("RESEND_API_KEY")
-FROM_EMAIL = os.getenv("RESEND_FROM_EMAIL", "PayTrack <noreply@paytrack.app>")
+BREVO_API_KEY = os.getenv("BREVO_API_KEY")
+BREVO_SENDER_EMAIL = os.getenv("BREVO_SENDER_EMAIL", "parthapratimpaul2003@gmail.com")
+BREVO_SENDER_NAME = os.getenv("BREVO_SENDER_NAME", "PayTrack")
 
 # In-memory OTP store: email → {code, expires, attempts, flow}
 _otp_store: dict[str, dict] = {}
@@ -141,18 +142,24 @@ def _otp_email_html(otp: str, email: str, is_signup: bool) -> str:
 
 
 def _send_otp_email(to_email: str, otp: str, is_signup: bool) -> None:
-    if not RESEND_API_KEY:
-        print(f"[DEV — no RESEND_API_KEY] OTP for {to_email}: {otp}")
+    if not BREVO_API_KEY:
+        print(f"[DEV — no BREVO_API_KEY] OTP for {to_email}: {otp}")
         return
     try:
-        import resend as resend_lib
-        resend_lib.api_key = RESEND_API_KEY
-        resend_lib.Emails.send({
-            "from": FROM_EMAIL,
-            "to": [to_email],
-            "subject": f"{otp} is your PayTrack verification code",
-            "html": _otp_email_html(otp, to_email, is_signup),
-        })
+        import requests as req
+        resp = req.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={"api-key": BREVO_API_KEY, "Content-Type": "application/json"},
+            json={
+                "sender": {"name": BREVO_SENDER_NAME, "email": BREVO_SENDER_EMAIL},
+                "to": [{"email": to_email}],
+                "subject": f"{otp} is your PayTrack verification code",
+                "htmlContent": _otp_email_html(otp, to_email, is_signup),
+            },
+            timeout=10,
+        )
+        if resp.status_code >= 400:
+            print(f"[WARN] Brevo error {resp.status_code}: {resp.text}")
     except Exception as exc:
         print(f"[WARN] Failed to send OTP email: {exc}")
 
