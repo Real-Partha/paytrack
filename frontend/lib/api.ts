@@ -74,6 +74,25 @@ export const authApi = {
     api.get<{ available: boolean; username: string }>("/auth/check-username", {
       params: { username },
     }).then((r) => r.data),
+
+  // OTP flow (no auth token required — use axios directly with BASE)
+  sendOtp: (email: string, flow: "signup" | "login") =>
+    axios.post<{ message: string; is_new_user: boolean }>(`${BASE}/auth/otp/send`, { email, flow })
+      .then((r) => r.data),
+
+  verifyLoginOtp: (email: string, otp: string) =>
+    axios.post<{ access_token: string; user: AuthUser }>(`${BASE}/auth/otp/verify/login`, { email, otp })
+      .then((r) => r.data),
+
+  verifySignupOtp: (email: string, otp: string, display_name: string, username: string) =>
+    axios.post<{ access_token: string; user: AuthUser }>(`${BASE}/auth/otp/verify/signup`, {
+      email, otp, display_name, username,
+    }).then((r) => r.data),
+
+  checkUsernamePublic: (username: string) =>
+    axios.get<{ available: boolean; username: string }>(`${BASE}/auth/check-username-public`, {
+      params: { username },
+    }).then((r) => r.data),
 };
 
 // ── Users ─────────────────────────────────────────────────────────────────────

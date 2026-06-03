@@ -8,6 +8,28 @@ class GoogleAuthRequest(BaseModel):
     credential: str  # Google ID token from @react-oauth/google
 
 
+class OtpSendRequest(BaseModel):
+    email: str
+    flow: str  # "signup" | "login"
+
+
+class OtpSendResponse(BaseModel):
+    message: str
+    is_new_user: bool
+
+
+class OtpVerifyLoginRequest(BaseModel):
+    email: str
+    otp: str
+
+
+class OtpSignupRequest(BaseModel):
+    email: str
+    otp: str
+    display_name: str
+    username: str
+
+
 class UserOut(BaseModel):
     id: int
     email: str

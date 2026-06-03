@@ -1,7 +1,9 @@
 import os
 import re
+import secrets
 import cloudinary
 import cloudinary.uploader
+from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -17,6 +19,12 @@ from dependencies import get_current_user
 _USE_CLOUDINARY = bool(os.getenv("CLOUDINARY_URL"))
 _USERNAME_RE = re.compile(r"^[a-z0-9_]{3,30}$")
 
+RESEND_API_KEY = os.getenv("RESEND_API_KEY")
+FROM_EMAIL = os.getenv("RESEND_FROM_EMAIL", "PayTrack <noreply@paytrack.app>")
+
+# In-memory OTP store: email → {code, expires, attempts, flow}
+_otp_store: dict[str, dict] = {}
+
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
@@ -24,25 +32,22 @@ GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
 
 def _unique_username(base: str, db: Session) -> str:
     """Derive a unique username from email prefix, appending a number if taken."""
-    username = base.lower().replace(".", "_").replace("+", "_")[:30]
+    username = re.sub(r"[^a-z0-9_]", "_", base.lower())[:28]
     candidate = username
     i = 1
     while db.query(models.User).filter(models.User.username == candidate).first():
-        candidate = f"{username}{i}"
+        candidate = f"{username}_{i}"
         i += 1
     return candidate
 
 
 def _backfill_orphaned_data(user_id: int, db: Session) -> None:
-    """On first-user registration, assign all pre-auth rows to that user.
-    Skipped if any other user already exists (data is already owned)."""
     other_user = db.query(models.User).filter(models.User.id != user_id).first()
     if other_user:
         return
     db.execute(text("UPDATE payments SET owner_id = :u WHERE owner_id IS NULL"), {"u": user_id})
     db.execute(text("UPDATE people SET owner_id = :u WHERE owner_id IS NULL"), {"u": user_id})
     db.execute(text("UPDATE payment_methods SET owner_id = :u WHERE owner_id IS NULL"), {"u": user_id})
-    # Leave is_default categories as NULL (global); migrate custom ones only
     db.execute(
         text("UPDATE categories SET owner_id = :u WHERE owner_id IS NULL AND is_default = false"),
         {"u": user_id},
@@ -50,6 +55,205 @@ def _backfill_orphaned_data(user_id: int, db: Session) -> None:
     db.execute(text("UPDATE trips SET owner_id = :u WHERE owner_id IS NULL"), {"u": user_id})
     db.commit()
 
+
+def _otp_email_html(otp: str, email: str, is_signup: bool) -> str:
+    action = "create your PayTrack account" if is_signup else "sign in to PayTrack"
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Your PayTrack Verification Code</title>
+</head>
+<body style="margin:0;padding:0;background-color:#07070f;font-family:'Inter',system-ui,sans-serif;">
+<table width="100%" cellpadding="0" cellspacing="0" style="background-color:#07070f;min-height:100vh;">
+  <tr><td align="center" style="padding:40px 20px;">
+    <table width="100%" style="max-width:520px;">
+
+      <!-- Logo -->
+      <tr><td align="center" style="padding-bottom:32px;">
+        <table cellpadding="0" cellspacing="0">
+          <tr>
+            <td style="background:linear-gradient(135deg,#7c3aed,#ec4899);border-radius:16px;width:52px;height:52px;text-align:center;vertical-align:middle;">
+              <span style="font-size:24px;line-height:52px;">&#9889;</span>
+            </td>
+            <td style="padding-left:12px;vertical-align:middle;">
+              <div style="font-size:22px;font-weight:800;color:#ffffff;letter-spacing:-0.5px;">PayTrack</div>
+              <div style="font-size:10px;font-weight:600;color:#a78bfa;letter-spacing:3px;text-transform:uppercase;margin-top:1px;">Assistant</div>
+            </td>
+          </tr>
+        </table>
+      </td></tr>
+
+      <!-- Card -->
+      <tr><td style="background:#0d0d1a;border:1px solid rgba(124,58,237,0.25);border-radius:24px;overflow:hidden;">
+
+        <!-- Purple top accent bar -->
+        <tr><td style="background:linear-gradient(90deg,#7c3aed,#ec4899);height:3px;"></td></tr>
+
+        <tr><td style="padding:40px 40px 32px;">
+
+          <!-- Headline -->
+          <p style="margin:0 0 8px;font-size:24px;font-weight:700;color:#ffffff;">Verification Code</p>
+          <p style="margin:0 0 32px;font-size:15px;color:#9ca3af;line-height:1.6;">
+            Use the code below to {action}. It expires in <strong style="color:#a78bfa;">10 minutes</strong>.
+          </p>
+
+          <!-- OTP Box -->
+          <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:32px;">
+            <tr><td align="center">
+              <div style="display:inline-block;background:linear-gradient(135deg,rgba(124,58,237,0.15),rgba(236,72,153,0.08));border:1px solid rgba(124,58,237,0.4);border-radius:16px;padding:24px 40px;">
+                <span style="font-size:44px;font-weight:800;letter-spacing:12px;color:#ffffff;font-family:'Courier New',monospace;">{otp}</span>
+              </div>
+            </td></tr>
+          </table>
+
+          <!-- Security note -->
+          <table width="100%" cellpadding="0" cellspacing="0" style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);border-radius:12px;margin-bottom:24px;">
+            <tr><td style="padding:14px 18px;">
+              <p style="margin:0;font-size:13px;color:#fca5a5;line-height:1.5;">
+                <strong>&#128274; Never share this code.</strong> PayTrack will never ask for your OTP via chat or phone.
+              </p>
+            </td></tr>
+          </table>
+
+          <p style="margin:0;font-size:13px;color:#6b7280;line-height:1.6;">
+            This code was requested for <strong style="color:#9ca3af;">{email}</strong>.<br/>
+            If you didn't request this, you can safely ignore this email.
+          </p>
+
+        </td></tr>
+      </td></tr>
+
+      <!-- Footer -->
+      <tr><td align="center" style="padding-top:28px;">
+        <p style="margin:0;font-size:12px;color:#374151;">
+          &copy; 2025 PayTrack &nbsp;&bull;&nbsp;
+          <span style="color:#6b7280;">Your smart payment assistant</span>
+        </p>
+      </td></tr>
+
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>"""
+
+
+def _send_otp_email(to_email: str, otp: str, is_signup: bool) -> None:
+    if not RESEND_API_KEY:
+        print(f"[DEV — no RESEND_API_KEY] OTP for {to_email}: {otp}")
+        return
+    try:
+        import resend as resend_lib
+        resend_lib.api_key = RESEND_API_KEY
+        resend_lib.Emails.send({
+            "from": FROM_EMAIL,
+            "to": [to_email],
+            "subject": f"{otp} is your PayTrack verification code",
+            "html": _otp_email_html(otp, to_email, is_signup),
+        })
+    except Exception as exc:
+        print(f"[WARN] Failed to send OTP email: {exc}")
+
+
+# ── OTP endpoints ─────────────────────────────────────────────────────────────
+
+@router.post("/otp/send", response_model=schemas.OtpSendResponse)
+def send_otp(body: schemas.OtpSendRequest, db: Session = Depends(get_db)):
+    email = body.email.lower().strip()
+    if not email or "@" not in email:
+        raise HTTPException(400, "Invalid email address")
+
+    existing = db.query(models.User).filter(models.User.email == email).first()
+
+    if body.flow == "login" and not existing:
+        raise HTTPException(404, "No account found with this email. Please sign up instead.")
+    if body.flow == "signup" and existing:
+        raise HTTPException(409, "An account with this email already exists. Please sign in.")
+
+    otp = str(secrets.randbelow(900000) + 100000)
+    _otp_store[email] = {
+        "code": otp,
+        "expires": datetime.utcnow() + timedelta(minutes=10),
+        "attempts": 0,
+        "flow": body.flow,
+    }
+
+    _send_otp_email(email, otp, is_signup=(body.flow == "signup"))
+    return schemas.OtpSendResponse(message="OTP sent", is_new_user=existing is None)
+
+
+def _consume_otp(email: str, otp: str, flow: str) -> None:
+    """Validate and consume an OTP. Raises HTTPException on failure."""
+    entry = _otp_store.get(email)
+    if not entry:
+        raise HTTPException(400, "No OTP found for this email. Please request a new code.")
+    if entry["flow"] != flow:
+        raise HTTPException(400, "OTP flow mismatch.")
+    if datetime.utcnow() > entry["expires"]:
+        _otp_store.pop(email, None)
+        raise HTTPException(400, "OTP has expired. Please request a new code.")
+    entry["attempts"] += 1
+    if entry["attempts"] > 5:
+        _otp_store.pop(email, None)
+        raise HTTPException(429, "Too many incorrect attempts. Please request a new code.")
+    if entry["code"] != otp.strip():
+        raise HTTPException(400, f"Incorrect OTP. {5 - entry['attempts'] + 1} attempts remaining.")
+    _otp_store.pop(email, None)
+
+
+@router.post("/otp/verify/login", response_model=schemas.TokenOut)
+def verify_login_otp(body: schemas.OtpVerifyLoginRequest, db: Session = Depends(get_db)):
+    email = body.email.lower().strip()
+    _consume_otp(email, body.otp, "login")
+    user = db.query(models.User).filter(models.User.email == email).first()
+    if not user:
+        raise HTTPException(404, "Account not found.")
+    return schemas.TokenOut(
+        access_token=create_access_token(user.id),
+        user=schemas.UserOut.model_validate(user),
+    )
+
+
+@router.post("/otp/verify/signup", response_model=schemas.TokenOut)
+def verify_signup_otp(body: schemas.OtpSignupRequest, db: Session = Depends(get_db)):
+    email = body.email.lower().strip()
+    _consume_otp(email, body.otp, "signup")
+
+    # Validate username
+    username = body.username.lower().strip()
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(400, "Username must be 3-30 chars: lowercase letters, digits, underscores only.")
+    if db.query(models.User).filter(models.User.username == username).first():
+        raise HTTPException(409, "Username already taken.")
+
+    display_name = body.display_name.strip()
+    if not display_name:
+        raise HTTPException(400, "Display name cannot be empty.")
+
+    existing = db.query(models.User).filter(models.User.email == email).first()
+    if existing:
+        raise HTTPException(409, "An account with this email already exists.")
+
+    user = models.User(
+        email=email,
+        display_name=display_name,
+        username=username,
+    )
+    db.add(user)
+    db.flush()
+    db.commit()
+    db.refresh(user)
+    _backfill_orphaned_data(user.id, db)
+
+    return schemas.TokenOut(
+        access_token=create_access_token(user.id),
+        user=schemas.UserOut.model_validate(user),
+    )
+
+
+# ── Google OAuth ──────────────────────────────────────────────────────────────
 
 @router.post("/google", response_model=schemas.TokenOut)
 def google_auth(body: schemas.GoogleAuthRequest, db: Session = Depends(get_db)):
@@ -69,7 +273,6 @@ def google_auth(body: schemas.GoogleAuthRequest, db: Session = Depends(get_db)):
     display_name = info.get("name") or email.split("@")[0]
     avatar_url = info.get("picture")
 
-    # Find by Google ID first, then by email (links existing accounts)
     user = db.query(models.User).filter(models.User.google_id == google_id).first()
     if not user:
         user = db.query(models.User).filter(models.User.email == email).first()
@@ -98,6 +301,8 @@ def google_auth(body: schemas.GoogleAuthRequest, db: Session = Depends(get_db)):
         user=schemas.UserOut.model_validate(user),
     )
 
+
+# ── Profile endpoints ─────────────────────────────────────────────────────────
 
 @router.get("/me", response_model=schemas.UserOut)
 def get_me(current_user: models.User = Depends(get_current_user)):
@@ -174,7 +379,16 @@ def check_username(
     return schemas.UsernameCheckOut(available=taken is None, username=username)
 
 
+@router.get("/check-username-public", response_model=schemas.UsernameCheckOut)
+def check_username_public(username: str, db: Session = Depends(get_db)):
+    """Username availability check without auth — used during signup."""
+    username = username.lower().strip()
+    if not _USERNAME_RE.match(username):
+        return schemas.UsernameCheckOut(available=False, username=username)
+    taken = db.query(models.User).filter(models.User.username == username).first()
+    return schemas.UsernameCheckOut(available=taken is None, username=username)
+
+
 @router.post("/logout")
 def logout():
-    # Token is stateless (JWT) — client just discards it.
     return {"ok": True}
