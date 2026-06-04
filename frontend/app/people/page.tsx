@@ -325,7 +325,10 @@ export default function PeoplePage() {
       await peopleApi.removeContact(person.id);
       setPeople((prev) => prev.filter((p) => p.id !== person.id));
       toast.success("Contact removed");
-    } catch { toast.error("Failed to remove contact"); }
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      toast.error(msg ?? "Failed to remove contact", { duration: 5000 });
+    }
     finally { setRemovingId(null); }
   }
 

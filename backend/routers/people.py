@@ -235,6 +235,25 @@ def remove_contact(
     ).first()
     if not contact:
         raise HTTPException(404, "Contact not found")
+
+    # Block removal if this person is a member of any trip owned by the current user
+    # or any trip the current user has accepted
+    owned_trip_ids = [r[0] for r in db.query(models.Trip.id).filter(models.Trip.owner_id == current_user.id).all()]
+    accepted_trip_ids = [r[0] for r in db.query(models.TripMember.trip_id).filter(
+        models.TripMember.linked_user_id == current_user.id,
+        models.TripMember.invitation_status == "accepted",
+    ).all()]
+    all_trip_ids = list(set(owned_trip_ids + accepted_trip_ids))
+    if all_trip_ids:
+        in_trip = db.query(models.TripMember).filter(
+            models.TripMember.person_id == canonical_person_id,
+            models.TripMember.trip_id.in_(all_trip_ids),
+        ).first()
+        if in_trip:
+            trip = db.query(models.Trip).filter(models.Trip.id == in_trip.trip_id).first()
+            trip_name = trip.name if trip else "one of your trips"
+            raise HTTPException(400, f"This contact is a member of \"{trip_name}\" and cannot be removed from your contacts while they are part of that trip.")
+
     db.delete(contact)
     db.commit()
 
