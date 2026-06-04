@@ -22,7 +22,8 @@ UPLOAD_DIR = os.path.join(os.path.dirname(__file__), "..", "uploads")
 _USE_CLOUDINARY = bool(os.getenv("CLOUDINARY_URL"))
 
 
-def _build_payment_out(p: models.Payment) -> schemas.PaymentOut:
+def _build_payment_out(p: models.Payment, current_user_id: Optional[int] = None) -> schemas.PaymentOut:
+    paid_by_me = current_user_id is None or p.owner_id == current_user_id
     return schemas.PaymentOut(
         id=p.id,
         amount=p.amount,
@@ -41,6 +42,8 @@ def _build_payment_out(p: models.Payment) -> schemas.PaymentOut:
         bill_image_path=p.bill_image_path,
         notes=p.notes,
         is_split=p.is_split,
+        paid_by_me=paid_by_me,
+        payer_name=p.owner.display_name if p.owner else None,
         splits=[
             schemas.SplitOut(
                 id=s.id,
@@ -91,7 +94,7 @@ def list_payments(
             if is_trip_owner or is_accepted_member:
                 q = db.query(models.Payment).filter(models.Payment.trip_id == trip_id)
                 payments = q.order_by(models.Payment.date.desc()).offset(skip).limit(limit).all()
-                return [_build_payment_out(p) for p in payments]
+                return [_build_payment_out(p, current_user.id) for p in payments]
 
     q = db.query(models.Payment).filter(models.Payment.owner_id == current_user.id)
     if category_id is not None:
@@ -112,7 +115,7 @@ def list_payments(
     if date_to:
         q = q.filter(models.Payment.date <= date_to)
     payments = q.order_by(models.Payment.date.desc()).offset(skip).limit(limit).all()
-    return [_build_payment_out(p) for p in payments]
+    return [_build_payment_out(p, current_user.id) for p in payments]
 
 
 @router.post("", response_model=schemas.PaymentOut, status_code=201)
@@ -148,7 +151,7 @@ def create_payment(
 
     db.commit()
     db.refresh(payment)
-    return _build_payment_out(payment)
+    return _build_payment_out(payment, current_user.id)
 
 
 def _get_owned_payment(payment_id: int, current_user: models.User, db: Session) -> models.Payment:
@@ -161,13 +164,32 @@ def _get_owned_payment(payment_id: int, current_user: models.User, db: Session) 
     return p
 
 
+def _get_accessible_payment(payment_id: int, current_user: models.User, db: Session) -> models.Payment:
+    """Read-only access: owner OR accepted member of the payment's trip."""
+    p = db.query(models.Payment).filter(models.Payment.id == payment_id).first()
+    if not p:
+        raise HTTPException(404, "Payment not found")
+    if p.owner_id == current_user.id:
+        return p
+    if p.trip_id:
+        member = db.query(models.TripMember).filter(
+            models.TripMember.trip_id == p.trip_id,
+            models.TripMember.linked_user_id == current_user.id,
+            models.TripMember.invitation_status == "accepted",
+        ).first()
+        if member:
+            return p
+    raise HTTPException(403, "Not authorized to view this payment")
+
+
 @router.get("/{payment_id}", response_model=schemas.PaymentOut)
 def get_payment(
     payment_id: int,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    return _build_payment_out(_get_owned_payment(payment_id, current_user, db))
+    p = _get_accessible_payment(payment_id, current_user, db)
+    return _build_payment_out(p, current_user.id)
 
 
 @router.put("/{payment_id}", response_model=schemas.PaymentOut)
@@ -204,7 +226,7 @@ def update_payment(
 
     db.commit()
     db.refresh(p)
-    return _build_payment_out(p)
+    return _build_payment_out(p, current_user.id)
 
 
 @router.delete("/{payment_id}", status_code=204)
@@ -279,7 +301,7 @@ async def get_bill(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user_from_token_or_query),
 ):
-    p = _get_owned_payment(payment_id, current_user, db)
+    p = _get_accessible_payment(payment_id, current_user, db)
 
     if p.bill_content:
         return StreamingResponse(

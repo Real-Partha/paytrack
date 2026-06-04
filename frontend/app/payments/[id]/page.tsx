@@ -3,7 +3,7 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
   ArrowLeft, Pencil, Trash2, Calendar, Tag, Wallet,
-  Users, ImageIcon, Check, StickyNote, FileType, ExternalLink,
+  Users, ImageIcon, Check, StickyNote, FileType, ExternalLink, Eye,
 } from "lucide-react";
 import GlassCard from "@/components/ui/GlassCard";
 import Button from "@/components/ui/Button";
@@ -85,12 +85,20 @@ export default function PaymentDetail() {
           </div>
         </div>
         <div className="flex gap-2">
-          <Link to={`/payments/${payment.id}/edit`}>
-            <Button variant="secondary" size="sm" icon={<Pencil size={13} />}>Edit</Button>
-          </Link>
-          <Button variant="danger" size="sm" icon={<Trash2 size={13} />} onClick={handleDelete}>
-            Delete
-          </Button>
+          {payment.paid_by_me ? (
+            <>
+              <Link to={`/payments/${payment.id}/edit`}>
+                <Button variant="secondary" size="sm" icon={<Pencil size={13} />}>Edit</Button>
+              </Link>
+              <Button variant="danger" size="sm" icon={<Trash2 size={13} />} onClick={handleDelete}>
+                Delete
+              </Button>
+            </>
+          ) : (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-bg-hover border border-bg-border text-gray-500 text-xs">
+              <Eye size={12} /> View only
+            </div>
+          )}
         </div>
       </div>
 
@@ -163,6 +171,13 @@ export default function PaymentDetail() {
       </GlassCard>
 
       {/* Split Section */}
+      {!payment.paid_by_me && payment.payer_name && (
+        <div className="flex items-center gap-2 px-3 py-2 mb-3 rounded-xl bg-cyan-500/5 border border-cyan-500/15 text-xs text-cyan-400">
+          <Eye size={12} /> Paid by <span className="font-semibold ml-1">{payment.payer_name}</span>
+          <span className="text-gray-600 ml-1">— view only</span>
+        </div>
+      )}
+
       {payment.is_split && payment.splits.length > 0 && (
         <GlassCard className="mb-5 space-y-4">
           <div className="flex items-center justify-between">
@@ -182,28 +197,30 @@ export default function PaymentDetail() {
                 className={`flex items-center gap-3 p-3 rounded-xl transition-all ${split.is_settled ? "bg-emerald-500/5 border border-emerald-500/10" : "bg-bg-hover border border-bg-border"}`}
               >
                 <Avatar name={split.person_name} color={split.person_avatar_color} size="sm" />
-                <Link to={`/people/${split.person_id}`} className="flex-1 min-w-0 hover:opacity-80">
+                <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-white">{split.person_name}</p>
                   {split.notes && <p className="text-xs text-gray-500 truncate">{split.notes}</p>}
-                </Link>
+                </div>
                 <span className={`text-sm font-bold tabular ${split.is_settled ? "text-emerald-400" : "text-white"}`}>
                   {formatCurrency(split.amount)}
                 </span>
-                <button
-                  onClick={() => toggleSettle(split.id, split.is_settled)}
-                  disabled={settlingId === split.id}
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
-                    split.is_settled
-                      ? "bg-emerald-500/20 text-emerald-400 hover:bg-red-500/20 hover:text-red-400"
-                      : "bg-bg-card text-gray-500 hover:bg-emerald-500/20 hover:text-emerald-400"
-                  }`}
-                >
-                  {settlingId === split.id ? (
-                    <div className="w-3 h-3 border border-current border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <Check size={13} />
-                  )}
-                </button>
+                {payment.paid_by_me && (
+                  <button
+                    onClick={() => toggleSettle(split.id, split.is_settled)}
+                    disabled={settlingId === split.id}
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
+                      split.is_settled
+                        ? "bg-emerald-500/20 text-emerald-400 hover:bg-red-500/20 hover:text-red-400"
+                        : "bg-bg-card text-gray-500 hover:bg-emerald-500/20 hover:text-emerald-400"
+                    }`}
+                  >
+                    {settlingId === split.id ? (
+                      <div className="w-3 h-3 border border-current border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      <Check size={13} />
+                    )}
+                  </button>
+                )}
               </div>
             ))}
           </div>

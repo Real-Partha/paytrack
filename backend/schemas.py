@@ -233,6 +233,8 @@ class PaymentOut(BaseModel):
     notes: Optional[str] = None
     is_split: bool
     splits: List[SplitOut] = []
+    paid_by_me: bool = True  # False when trip member views another user's payment
+    payer_name: Optional[str] = None  # display name of the person who paid
     created_at: datetime
     updated_at: Optional[datetime] = None
 
@@ -368,3 +370,19 @@ class PersonOwed(BaseModel):
     person_avatar_color: str
     total_owed: float
     unsettled_count: int
+
+
+# ── My Spend Breakdown ────────────────────────────────────────────────────────
+class MySpendBreakdownItem(BaseModel):
+    payment_id: int
+    description: str
+    total_amount: float
+    payer_name: str
+    paid_by_me: bool
+    my_share: float
+    date: datetime
+
+
+class MySpendBreakdownOut(BaseModel):
+    items: List[MySpendBreakdownItem] = []
+    total_my_spend: float = 0.0

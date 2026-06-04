@@ -73,8 +73,25 @@ export interface Payment {
   notes?: string;
   is_split: boolean;
   splits: Split[];
+  paid_by_me: boolean;
+  payer_name?: string | null;
   created_at: string;
   updated_at?: string;
+}
+
+export interface MySpendBreakdownItem {
+  payment_id: number;
+  description: string;
+  total_amount: number;
+  payer_name: string;
+  paid_by_me: boolean;
+  my_share: number;
+  date: string;
+}
+
+export interface MySpendBreakdown {
+  items: MySpendBreakdownItem[];
+  total_my_spend: number;
 }
 
 export interface TripMember {

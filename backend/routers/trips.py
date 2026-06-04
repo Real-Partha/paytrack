@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -28,9 +28,20 @@ def _build_member_out(m: models.TripMember, viewer_user_id: int, trip_owner_id: 
     )
 
 
+def _get_my_person_ids(t: models.Trip, current_user_id: int) -> set:
+    """Return all person_ids that represent the current user in this trip's context."""
+    # Primary: from TripMember.linked_user_id
+    ids = {m.person_id for m in t.members if m.linked_user_id == current_user_id}
+    # Fallback: person's own linked_user_id may have been set after TripMember creation
+    for m in t.members:
+        if m.linked_user_id != current_user_id and m.person and m.person.linked_user_id == current_user_id:
+            ids.add(m.person_id)
+    return ids
+
+
 def _compute_my_spend(t: models.Trip, current_user_id: int) -> float:
     """Net personal cost: what the user paid minus what they get back, plus what they owe others."""
-    my_person_ids = {m.person_id for m in t.members if m.linked_user_id == current_user_id}
+    my_person_ids = _get_my_person_ids(t, current_user_id)
     total = 0.0
     for payment in t.payments:
         if payment.owner_id == current_user_id:
@@ -368,6 +379,54 @@ def get_settlements(
         net_balances=net_balances,
         has_splits=True,
     )
+
+
+@router.get("/{trip_id}/my-spend-breakdown", response_model=schemas.MySpendBreakdownOut)
+def get_my_spend_breakdown(
+    trip_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Per-payment breakdown of the current user's share in a trip."""
+    t = _get_accessible_trip(trip_id, current_user, db)
+    my_person_ids = _get_my_person_ids(t, current_user.id)
+
+    # Also catch persons in splits whose linked_user_id matches (handles edge cases)
+    split_person_ids = {s.person_id for p in t.payments for s in p.splits}
+    if split_person_ids:
+        extra = {r[0] for r in db.query(models.Person.id).filter(
+            models.Person.id.in_(split_person_ids),
+            models.Person.linked_user_id == current_user.id,
+        ).all()}
+        my_person_ids |= extra
+
+    items: List[schemas.MySpendBreakdownItem] = []
+    total = 0.0
+
+    for payment in sorted(t.payments, key=lambda p: p.date, reverse=True):
+        paid_by_me = payment.owner_id == current_user.id
+        payer_name = payment.owner.display_name if payment.owner else "Unknown"
+
+        if paid_by_me:
+            others_owe = sum(s.amount for s in payment.splits if s.person_id not in my_person_ids)
+            my_share = max(0.0, payment.amount - others_owe)
+        else:
+            my_share = sum(s.amount for s in payment.splits if s.person_id in my_person_ids)
+
+        # Include all payments I paid, plus any where I have a share
+        if paid_by_me or my_share > 0:
+            items.append(schemas.MySpendBreakdownItem(
+                payment_id=payment.id,
+                description=payment.description,
+                total_amount=round(payment.amount, 2),
+                payer_name=payer_name,
+                paid_by_me=paid_by_me,
+                my_share=round(my_share, 2),
+                date=payment.date,
+            ))
+            total += my_share
+
+    return schemas.MySpendBreakdownOut(items=items, total_my_spend=round(total, 2))
 
 
 @router.post("/{trip_id}/leave", status_code=204)

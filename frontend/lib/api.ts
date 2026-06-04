@@ -3,7 +3,7 @@ import type {
   Payment, Person, PaymentMethod, Category,
   OverviewStats, CategorySpend, TimeSeriesPoint,
   PaymentMethodSpend, PersonOwed, Split, Trip, TripMember, LinkedUser,
-  TripInvitation, TripSettlements,
+  TripInvitation, TripSettlements, MySpendBreakdown,
 } from "./types";
 import type { AuthUser } from "./auth";
 import { getStoredToken } from "./auth";
@@ -213,6 +213,8 @@ export const tripsApi = {
     api.patch<Trip>(`/api/trips/${tripId}/simplify-splits`, { simplify_splits }).then((r) => r.data),
   leave: (tripId: number) =>
     api.post(`/api/trips/${tripId}/leave`),
+  getMySpendBreakdown: (tripId: number) =>
+    api.get<MySpendBreakdown>(`/api/trips/${tripId}/my-spend-breakdown`).then((r) => r.data),
 };
 
 export const imageUrl = (filename: string | null | undefined): string => {

@@ -13,7 +13,7 @@ import Modal from "@/components/ui/Modal";
 import Input from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Input";
 import { tripsApi, paymentsApi, peopleApi } from "@/lib/api";
-import type { Trip, Payment, Person, TripSettlements } from "@/lib/types";
+import type { Trip, Payment, Person, TripSettlements, MySpendBreakdown } from "@/lib/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import toast from "react-hot-toast";
 import { useForm } from "react-hook-form";
@@ -92,6 +92,9 @@ export default function TripDetail() {
   const [addingMember, setAddingMember] = useState<number | null>(null);
   const [togglingSimplify, setTogglingSimplify] = useState(false);
   const [calcExpanded, setCalcExpanded] = useState(false);
+  const [spendBreakdownOpen, setSpendBreakdownOpen] = useState(false);
+  const [spendBreakdown, setSpendBreakdown] = useState<MySpendBreakdown | null>(null);
+  const [loadingBreakdown, setLoadingBreakdown] = useState(false);
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<EditForm>();
 
@@ -181,6 +184,21 @@ export default function TripDetail() {
     await tripsApi.removeMember(Number(id), personId);
     toast.success("Member removed");
     load();
+  }
+
+  async function openSpendBreakdown() {
+    setSpendBreakdownOpen(true);
+    if (!spendBreakdown) {
+      setLoadingBreakdown(true);
+      try {
+        const data = await tripsApi.getMySpendBreakdown(Number(id));
+        setSpendBreakdown(data);
+      } catch {
+        toast.error("Failed to load spend breakdown");
+      } finally {
+        setLoadingBreakdown(false);
+      }
+    }
   }
 
   async function toggleSimplify() {
@@ -283,11 +301,15 @@ export default function TripDetail() {
           <p className="text-[10px] text-gray-500 mb-0.5">Trip Total</p>
           <p className="text-base font-bold text-cyan-400">{formatCurrency(trip.total_spent)}</p>
         </div>
-        <div className="bg-bg-secondary rounded-xl p-3 border border-purple-500/20 text-center relative">
+        <button
+          onClick={openSpendBreakdown}
+          className="bg-bg-secondary rounded-xl p-3 border border-purple-500/20 text-center relative hover:border-purple-500/50 hover:bg-purple-500/5 transition-all cursor-pointer"
+        >
           <p className="text-[10px] text-purple-400/70 mb-0.5">My Spend</p>
           <p className="text-base font-bold text-purple-300">{formatCurrency(trip.my_spend)}</p>
+          <p className="text-[9px] text-purple-400/40 mt-0.5">tap for details</p>
           <div className="absolute inset-0 rounded-xl bg-purple-500/5 pointer-events-none" />
-        </div>
+        </button>
         <div className="bg-bg-secondary rounded-xl p-3 border border-bg-border text-center">
           <p className="text-[10px] text-gray-500 mb-0.5">Expenses</p>
           <p className="text-base font-bold text-white">{trip.payment_count}</p>
@@ -691,6 +713,65 @@ export default function TripDetail() {
             <Button type="submit" loading={saving} className="flex-1">Save Changes</Button>
           </div>
         </form>
+      </Modal>
+
+      {/* My Spend Breakdown Modal */}
+      <Modal open={spendBreakdownOpen} onClose={() => setSpendBreakdownOpen(false)} title="My Spend Breakdown">
+        <div className="p-4 max-h-[80vh] overflow-y-auto">
+          {loadingBreakdown ? (
+            <div className="flex justify-center py-10">
+              <div className="w-7 h-7 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+            </div>
+          ) : spendBreakdown ? (
+            <div className="space-y-4">
+              {/* Summary */}
+              <div className="flex items-center justify-between p-4 rounded-xl bg-purple-500/10 border border-purple-500/25">
+                <div>
+                  <p className="text-xs text-purple-400/70 mb-0.5">My net spend in this trip</p>
+                  <p className="text-2xl font-bold text-purple-300">{formatCurrency(spendBreakdown.total_my_spend)}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs text-gray-500">{spendBreakdown.items.length} payment{spendBreakdown.items.length !== 1 ? "s" : ""}</p>
+                </div>
+              </div>
+
+              {spendBreakdown.items.length === 0 ? (
+                <p className="text-sm text-gray-500 text-center py-6">No payments involve you yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {spendBreakdown.items.map((item) => (
+                    <Link key={item.payment_id} to={`/payments/${item.payment_id}`} onClick={() => setSpendBreakdownOpen(false)}>
+                      <div className="p-3 rounded-xl bg-bg-hover border border-bg-border hover:border-purple-500/30 transition-colors">
+                        <div className="flex items-start justify-between gap-2 mb-1.5">
+                          <p className="text-sm font-medium text-white truncate flex-1">{item.description}</p>
+                          <p className="text-xl font-bold text-purple-300 flex-shrink-0">
+                            {formatCurrency(item.my_share)}
+                          </p>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {item.paid_by_me ? (
+                              <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded-full">I paid</span>
+                            ) : (
+                              <span className="text-[10px] text-gray-500">Paid by <span className="text-gray-300">{item.payer_name}</span></span>
+                            )}
+                            <span className="text-[10px] text-gray-600">total {formatCurrency(item.total_amount)}</span>
+                          </div>
+                          <p className="text-[10px] text-gray-600">{formatDate(item.date)}</p>
+                        </div>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+              <p className="text-[11px] text-gray-600 text-center pt-1">
+                My share = what I paid − what others owe me + what I owe others
+              </p>
+            </div>
+          ) : (
+            <p className="text-gray-500 text-center py-8">No breakdown available</p>
+          )}
+        </div>
       </Modal>
 
       {/* Add Members Modal */}
