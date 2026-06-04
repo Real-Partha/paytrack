@@ -519,7 +519,7 @@ export default function TripDetail() {
           ) : (
             <div className="space-y-1.5">
               {payments.map((p) => (
-                <Link key={p.id} to={`/payments/${p.id}`}>
+                <Link key={p.id} to={`/payments/${p.id}`} state={{ from: `/trips/${id}`, fromLabel: "Trip" }}>
                   <div className="flex items-center gap-3 p-3 rounded-xl hover:bg-bg-hover transition-colors group">
                     <div
                       className="w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0"
@@ -768,7 +768,7 @@ export default function TripDetail() {
               ) : (
                 <div className="space-y-2">
                   {spendBreakdown.items.map((item) => (
-                    <Link key={item.payment_id} to={`/payments/${item.payment_id}`} onClick={() => setSpendBreakdownOpen(false)}>
+                    <Link key={item.payment_id} to={`/payments/${item.payment_id}`} state={{ from: `/trips/${id}`, fromLabel: "Trip" }} onClick={() => setSpendBreakdownOpen(false)}>
                       <div className="p-3 rounded-xl bg-bg-hover border border-bg-border hover:border-purple-500/30 transition-colors">
                         <div className="flex items-start justify-between gap-2 mb-1.5">
                           <p className="text-sm font-medium text-white truncate flex-1">{item.description}</p>

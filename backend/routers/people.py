@@ -111,11 +111,11 @@ def list_people(
                 models.Person.is_canonical == True,
             ).all()
 
-    # Deduplicate by person id
+    # Deduplicate by person id; exclude the current user's own canonical person
     seen_ids: set[int] = set()
     all_people: list[models.Person] = []
     for p in local + contact_canonical + trip_member_persons:
-        if p.id not in seen_ids:
+        if p.id not in seen_ids and p.canonical_for_user_id != current_user.id:
             seen_ids.add(p.id)
             all_people.append(p)
 

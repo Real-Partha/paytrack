@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
   ArrowLeft, Pencil, Trash2, Calendar, Tag, Wallet,
@@ -17,6 +17,9 @@ import { formatCurrency, formatDateTime, getMethodIcon } from "@/lib/utils";
 export default function PaymentDetail() {
   const { id } = useParams() as { id: string };
   const navigate = useNavigate();
+  const location = useLocation();
+  const backTo: string = (location.state as { from?: string })?.from ?? "/payments";
+  const backLabel: string = (location.state as { fromLabel?: string })?.fromLabel ?? "Payments";
   const [payment, setPayment] = useState<Payment | null>(null);
   const [loading, setLoading] = useState(true);
   const [imageOpen, setImageOpen] = useState(false);
@@ -30,7 +33,7 @@ export default function PaymentDetail() {
     if (!confirm("Delete this payment permanently?")) return;
     await paymentsApi.delete(Number(id));
     toast.success("Payment deleted");
-    navigate("/payments");
+    navigate(backTo);
   }
 
   async function toggleSettle(splitId: number, current: boolean) {
@@ -61,7 +64,7 @@ export default function PaymentDetail() {
     return (
       <div className="p-8 text-center">
         <p className="text-gray-400">Payment not found</p>
-        <Link to="/payments"><Button className="mt-4" variant="secondary">Back to payments</Button></Link>
+        <Link to={backTo}><Button className="mt-4" variant="secondary">Back to {backLabel.toLowerCase()}</Button></Link>
       </div>
     );
   }
@@ -74,7 +77,7 @@ export default function PaymentDetail() {
       {/* Header */}
       <div className="flex items-center justify-between mb-8">
         <div className="flex items-center gap-4">
-          <Link to="/payments">
+          <Link to={backTo}>
             <button className="w-9 h-9 rounded-xl bg-bg-hover hover:bg-bg-card border border-bg-border flex items-center justify-center text-gray-400 hover:text-white transition-colors">
               <ArrowLeft size={16} />
             </button>
