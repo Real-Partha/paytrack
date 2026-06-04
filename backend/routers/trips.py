@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -10,8 +11,36 @@ from dependencies import get_current_user
 router = APIRouter(prefix="/api/trips", tags=["trips"])
 
 
-def _build_trip_out(t: models.Trip) -> schemas.TripOut:
+def _build_member_out(m: models.TripMember, viewer_user_id: int, trip_owner_id: int) -> schemas.TripMemberOut:
+    added_by_name = None
+    # Show "added by X" for non-PayTrack members when the viewer isn't the one who added them
+    if m.invitation_status == "none" and m.added_by_user:
+        if m.added_by_user_id != viewer_user_id:
+            added_by_name = m.added_by_user.display_name
+    return schemas.TripMemberOut(
+        id=m.id,
+        person_id=m.person_id,
+        person_name=m.person.name,
+        person_avatar_color=m.person.avatar_color,
+        added_by_user_name=added_by_name,
+        linked_user_id=m.linked_user_id,
+        invitation_status=m.invitation_status,
+    )
+
+
+def _build_trip_out(t: models.Trip, current_user_id: int) -> schemas.TripOut:
+    is_owner = t.owner_id == current_user_id
+
+    my_invitation_status = None
+    if not is_owner:
+        for m in t.members:
+            if m.linked_user_id == current_user_id:
+                my_invitation_status = m.invitation_status
+                break
+
     total = sum(p.amount for p in t.payments)
+    members = [_build_member_out(m, current_user_id, t.owner_id or 0) for m in t.members]
+
     return schemas.TripOut(
         id=t.id,
         name=t.name,
@@ -20,18 +49,32 @@ def _build_trip_out(t: models.Trip) -> schemas.TripOut:
         start_date=t.start_date,
         end_date=t.end_date,
         created_at=t.created_at,
-        members=[
-            schemas.TripMemberOut(
-                id=m.id,
-                person_id=m.person_id,
-                person_name=m.person.name,
-                person_avatar_color=m.person.avatar_color,
-            )
-            for m in t.members
-        ],
+        members=members,
         total_spent=total,
         payment_count=len(t.payments),
+        is_owner=is_owner,
+        simplify_splits=t.simplify_splits or False,
+        owner_name=t.owner.display_name if t.owner else "",
+        owner_id=t.owner_id or 0,
+        my_invitation_status=my_invitation_status,
     )
+
+
+def _get_accessible_trip(trip_id: int, current_user: models.User, db: Session) -> models.Trip:
+    """Trip visible to owner or accepted member."""
+    t = db.query(models.Trip).filter(models.Trip.id == trip_id).first()
+    if not t:
+        raise HTTPException(404, "Trip not found")
+    if t.owner_id == current_user.id:
+        return t
+    member = db.query(models.TripMember).filter(
+        models.TripMember.trip_id == trip_id,
+        models.TripMember.linked_user_id == current_user.id,
+        models.TripMember.invitation_status == "accepted",
+    ).first()
+    if not member:
+        raise HTTPException(403, "Not authorized to access this trip")
+    return t
 
 
 def _get_owned_trip(trip_id: int, current_user: models.User, db: Session) -> models.Trip:
@@ -44,18 +87,98 @@ def _get_owned_trip(trip_id: int, current_user: models.User, db: Session) -> mod
     return t
 
 
+def _make_member(trip_id: int, person: models.Person, added_by_user_id: int, db: Session) -> models.TripMember:
+    invitation_status = "none"
+    linked_user_id = None
+    invited_at = None
+    if person.linked_user_id:
+        linked_user_id = person.linked_user_id
+        invitation_status = "pending"
+        invited_at = datetime.utcnow()
+    member = models.TripMember(
+        trip_id=trip_id,
+        person_id=person.id,
+        added_by_user_id=added_by_user_id,
+        linked_user_id=linked_user_id,
+        invitation_status=invitation_status,
+        invited_at=invited_at,
+    )
+    db.add(member)
+    return member
+
+
+# ── Invitations (must be declared before /{trip_id} to avoid route shadowing) ─
+
+@router.get("/invitations", response_model=List[schemas.TripInvitationOut])
+def list_my_invitations(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Pending trip invitations for the current user."""
+    members = db.query(models.TripMember).filter(
+        models.TripMember.linked_user_id == current_user.id,
+        models.TripMember.invitation_status == "pending",
+    ).all()
+    result = []
+    for m in members:
+        t = m.trip
+        result.append(schemas.TripInvitationOut(
+            member_id=m.id,
+            trip_id=t.id,
+            trip_name=t.name,
+            trip_destination=t.destination,
+            invited_by_name=t.owner.display_name if t.owner else "Unknown",
+            member_count=len(t.members),
+            created_at=m.invited_at or t.created_at,
+        ))
+    return result
+
+
+@router.post("/invitations/{member_id}/respond", status_code=200)
+def respond_to_invitation(
+    member_id: int,
+    body: schemas.TripInvitationRespond,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    member = db.query(models.TripMember).filter(
+        models.TripMember.id == member_id,
+        models.TripMember.linked_user_id == current_user.id,
+    ).first()
+    if not member:
+        raise HTTPException(404, "Invitation not found")
+    if member.invitation_status != "pending":
+        raise HTTPException(400, "Already responded to this invitation")
+    member.invitation_status = "accepted" if body.accept else "rejected"
+    member.responded_at = datetime.utcnow()
+    db.commit()
+    return {"status": member.invitation_status}
+
+
+# ── Trips CRUD ────────────────────────────────────────────────────────────────
+
 @router.get("", response_model=List[schemas.TripOut])
 def list_trips(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    trips = (
-        db.query(models.Trip)
-        .filter(models.Trip.owner_id == current_user.id)
-        .order_by(models.Trip.created_at.desc())
-        .all()
-    )
-    return [_build_trip_out(t) for t in trips]
+    owned = db.query(models.Trip).filter(models.Trip.owner_id == current_user.id).all()
+
+    shared_ids = [
+        r[0] for r in db.query(models.TripMember.trip_id).filter(
+            models.TripMember.linked_user_id == current_user.id,
+            models.TripMember.invitation_status == "accepted",
+        ).all()
+    ]
+    shared = []
+    if shared_ids:
+        shared = db.query(models.Trip).filter(
+            models.Trip.id.in_(shared_ids),
+            models.Trip.owner_id != current_user.id,
+        ).all()
+
+    all_trips = sorted(owned + shared, key=lambda t: t.created_at, reverse=True)
+    return [_build_trip_out(t, current_user.id) for t in all_trips]
 
 
 @router.post("", response_model=schemas.TripOut, status_code=201)
@@ -71,11 +194,12 @@ def create_trip(
         description=body.description,
         start_date=body.start_date,
         end_date=body.end_date,
+        simplify_splits=False,
     )
     db.add(trip)
     db.flush()
 
-    seen = set()
+    seen: set = set()
     for person_id in (body.member_ids or []):
         if person_id in seen:
             continue
@@ -85,11 +209,11 @@ def create_trip(
             models.Person.owner_id == current_user.id,
         ).first()
         if person:
-            db.add(models.TripMember(trip_id=trip.id, person_id=person_id))
+            _make_member(trip.id, person, current_user.id, db)
 
     db.commit()
     db.refresh(trip)
-    return _build_trip_out(trip)
+    return _build_trip_out(trip, current_user.id)
 
 
 @router.get("/{trip_id}", response_model=schemas.TripOut)
@@ -98,7 +222,7 @@ def get_trip(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    return _build_trip_out(_get_owned_trip(trip_id, current_user, db))
+    return _build_trip_out(_get_accessible_trip(trip_id, current_user, db), current_user.id)
 
 
 @router.put("/{trip_id}", response_model=schemas.TripOut)
@@ -113,7 +237,7 @@ def update_trip(
         setattr(t, k, v)
     db.commit()
     db.refresh(t)
-    return _build_trip_out(t)
+    return _build_trip_out(t, current_user.id)
 
 
 @router.delete("/{trip_id}", status_code=204)
@@ -130,6 +254,128 @@ def delete_trip(
     db.commit()
 
 
+@router.patch("/{trip_id}/simplify-splits", response_model=schemas.TripOut)
+def toggle_simplify_splits(
+    trip_id: int,
+    body: schemas.TripSimplifyToggle,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    t = _get_owned_trip(trip_id, current_user, db)
+    t.simplify_splits = body.simplify_splits
+    db.commit()
+    db.refresh(t)
+    return _build_trip_out(t, current_user.id)
+
+
+@router.get("/{trip_id}/settlements", response_model=schemas.TripSettlementsOut)
+def get_settlements(
+    trip_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    t = _get_accessible_trip(trip_id, current_user, db)
+    split_payments = [p for p in t.payments if p.is_split and p.splits]
+    if not split_payments:
+        return schemas.TripSettlementsOut(has_splits=False)
+
+    # Collect all split person ids
+    all_person_ids = {s.person_id for p in split_payments for s in p.splits}
+    persons = {}
+    if all_person_ids:
+        persons = {p.id: p for p in db.query(models.Person).filter(
+            models.Person.id.in_(all_person_ids)
+        ).all()}
+
+    # Map linked_user_id → person name so payers who are trip members get correct label
+    user_to_person_name: dict[int, str] = {}
+    for m in t.members:
+        if m.linked_user_id:
+            user_to_person_name[m.linked_user_id] = m.person.name
+
+    def payer_name(payment: models.Payment) -> str:
+        if payment.owner_id and payment.owner_id in user_to_person_name:
+            return user_to_person_name[payment.owner_id]
+        return payment.owner.display_name if payment.owner else "Unknown"
+
+    net: dict[str, float] = {}
+    basic: list[schemas.SettlementTransaction] = []
+
+    for payment in split_payments:
+        p_name = payer_name(payment)
+        for split in payment.splits:
+            if split.is_settled:
+                continue
+            d_name = persons[split.person_id].name if split.person_id in persons else "Unknown"
+            if d_name == p_name:
+                continue
+            basic.append(schemas.SettlementTransaction(
+                from_name=d_name, to_name=p_name, amount=round(split.amount, 2)
+            ))
+            net[d_name] = net.get(d_name, 0.0) - split.amount
+            net[p_name] = net.get(p_name, 0.0) + split.amount
+
+    if not basic:
+        return schemas.TripSettlementsOut(has_splits=True, basic=[], simplified=[], net_balances=[])
+
+    # Greedy debt simplification
+    debtors = [[name, -amt] for name, amt in net.items() if amt < -0.005]
+    creditors = [[name, amt] for name, amt in net.items() if amt > 0.005]
+    debtors.sort(key=lambda x: -x[1])
+    creditors.sort(key=lambda x: -x[1])
+
+    simplified: list[schemas.SettlementTransaction] = []
+    di = ci = 0
+    while di < len(debtors) and ci < len(creditors):
+        d_name, d_amt = debtors[di]
+        c_name, c_amt = creditors[ci]
+        settle = round(min(d_amt, c_amt), 2)
+        simplified.append(schemas.SettlementTransaction(
+            from_name=d_name, to_name=c_name, amount=settle
+        ))
+        debtors[di][1] = round(d_amt - settle, 2)
+        creditors[ci][1] = round(c_amt - settle, 2)
+        if debtors[di][1] < 0.005:
+            di += 1
+        if creditors[ci][1] < 0.005:
+            ci += 1
+
+    net_balances = [
+        schemas.NetBalance(name=name, amount=round(amt, 2))
+        for name, amt in sorted(net.items(), key=lambda x: -abs(x[1]))
+        if abs(amt) > 0.005
+    ]
+
+    return schemas.TripSettlementsOut(
+        basic=basic,
+        simplified=simplified,
+        net_balances=net_balances,
+        has_splits=True,
+    )
+
+
+@router.post("/{trip_id}/leave", status_code=204)
+def leave_trip(
+    trip_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Non-owner member leaves a trip."""
+    trip = db.query(models.Trip).filter(models.Trip.id == trip_id).first()
+    if not trip:
+        raise HTTPException(404, "Trip not found")
+    if trip.owner_id == current_user.id:
+        raise HTTPException(400, "Trip owner cannot leave — delete the trip instead")
+    member = db.query(models.TripMember).filter(
+        models.TripMember.trip_id == trip_id,
+        models.TripMember.linked_user_id == current_user.id,
+    ).first()
+    if not member:
+        raise HTTPException(404, "You are not a member of this trip")
+    db.delete(member)
+    db.commit()
+
+
 @router.post("/{trip_id}/members", response_model=schemas.TripMemberOut, status_code=201)
 def add_member(
     trip_id: int,
@@ -138,11 +384,8 @@ def add_member(
     current_user: models.User = Depends(get_current_user),
 ):
     t = _get_owned_trip(trip_id, current_user, db)
-    person = db.query(models.Person).filter(
-        models.Person.id == body.person_id,
-        models.Person.owner_id == current_user.id,
-    ).first()
-    if not person:
+    person = db.query(models.Person).filter(models.Person.id == body.person_id).first()
+    if not person or person.owner_id != current_user.id:
         raise HTTPException(404, "Person not found")
     existing = db.query(models.TripMember).filter(
         models.TripMember.trip_id == trip_id,
@@ -150,16 +393,10 @@ def add_member(
     ).first()
     if existing:
         raise HTTPException(400, "Already a member")
-    member = models.TripMember(trip_id=trip_id, person_id=body.person_id)
-    db.add(member)
+    member = _make_member(trip_id, person, current_user.id, db)
     db.commit()
     db.refresh(member)
-    return schemas.TripMemberOut(
-        id=member.id,
-        person_id=member.person_id,
-        person_name=person.name,
-        person_avatar_color=person.avatar_color,
-    )
+    return _build_member_out(member, current_user.id, t.owner_id or 0)
 
 
 @router.delete("/{trip_id}/members/{person_id}", status_code=204)

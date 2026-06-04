@@ -75,6 +75,24 @@ def list_payments(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    # If a trip_id filter is requested and the user is a shared member of that
+    # trip (not the owner), return ALL payments for that trip rather than just theirs.
+    if trip_id is not None:
+        trip_obj = db.query(models.Trip).filter(models.Trip.id == trip_id).first()
+        if trip_obj:
+            is_trip_owner = trip_obj.owner_id == current_user.id
+            is_accepted_member = bool(
+                db.query(models.TripMember).filter(
+                    models.TripMember.trip_id == trip_id,
+                    models.TripMember.linked_user_id == current_user.id,
+                    models.TripMember.invitation_status == "accepted",
+                ).first()
+            )
+            if is_trip_owner or is_accepted_member:
+                q = db.query(models.Payment).filter(models.Payment.trip_id == trip_id)
+                payments = q.order_by(models.Payment.date.desc()).offset(skip).limit(limit).all()
+                return [_build_payment_out(p) for p in payments]
+
     q = db.query(models.Payment).filter(models.Payment.owner_id == current_user.id)
     if category_id is not None:
         q = q.filter(models.Payment.category_id == category_id)

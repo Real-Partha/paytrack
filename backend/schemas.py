@@ -245,6 +245,9 @@ class TripMemberOut(BaseModel):
     person_id: int
     person_name: str
     person_avatar_color: str
+    added_by_user_name: Optional[str] = None
+    linked_user_id: Optional[int] = None
+    invitation_status: str = "none"  # none | pending | accepted | rejected
 
     model_config = {"from_attributes": True}
 
@@ -270,6 +273,10 @@ class TripUpdate(BaseModel):
     end_date: Optional[datetime] = None
 
 
+class TripSimplifyToggle(BaseModel):
+    simplify_splits: bool
+
+
 class TripOut(BaseModel):
     id: int
     name: str
@@ -281,8 +288,45 @@ class TripOut(BaseModel):
     members: List[TripMemberOut] = []
     total_spent: float = 0.0
     payment_count: int = 0
+    is_owner: bool = True
+    simplify_splits: bool = False
+    owner_name: str = ""
+    owner_id: int = 0
+    my_invitation_status: Optional[str] = None
 
     model_config = {"from_attributes": True}
+
+
+class TripInvitationOut(BaseModel):
+    member_id: int
+    trip_id: int
+    trip_name: str
+    trip_destination: Optional[str] = None
+    invited_by_name: str
+    member_count: int
+    created_at: datetime
+
+
+class TripInvitationRespond(BaseModel):
+    accept: bool
+
+
+class SettlementTransaction(BaseModel):
+    from_name: str
+    to_name: str
+    amount: float
+
+
+class NetBalance(BaseModel):
+    name: str
+    amount: float  # positive = is owed, negative = owes
+
+
+class TripSettlementsOut(BaseModel):
+    basic: List[SettlementTransaction] = []
+    simplified: List[SettlementTransaction] = []
+    net_balances: List[NetBalance] = []
+    has_splits: bool = False
 
 
 # ── Analytics ─────────────────────────────────────────────────────────────────

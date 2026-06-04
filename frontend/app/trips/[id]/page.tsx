@@ -2,20 +2,23 @@ import { useEffect, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft, Plane, MapPin, Calendar, IndianRupee, Users,
-  Plus, Trash2, CreditCard, Pencil, Check, X,
+  Plus, Trash2, CreditCard, Pencil, Check, X, Crown,
+  Clock, UserCheck, UserX, Share2, ArrowRight,
+  BarChart3, Receipt, Wallet, Shuffle, LogOut, Info,
 } from "lucide-react";
 import GlassCard from "@/components/ui/GlassCard";
 import Avatar from "@/components/ui/Avatar";
 import Button from "@/components/ui/Button";
-import Badge from "@/components/ui/Badge";
 import Modal from "@/components/ui/Modal";
 import Input from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Input";
 import { tripsApi, paymentsApi, peopleApi } from "@/lib/api";
-import type { Trip, Payment, Person } from "@/lib/types";
+import type { Trip, Payment, Person, TripSettlements } from "@/lib/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import toast from "react-hot-toast";
 import { useForm } from "react-hook-form";
+
+type Tab = "overview" | "members" | "expenses" | "settlements";
 
 function formatDateRange(start?: string, end?: string) {
   if (!start && !end) return null;
@@ -34,29 +37,75 @@ interface EditForm {
   end_date: string;
 }
 
+// ── Member status badge ────────────────────────────────────────────────────────
+function InviteStatusBadge({ status }: { status: string }) {
+  if (status === "pending")
+    return (
+      <span className="flex items-center gap-1 text-[10px] font-medium text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded-full">
+        <Clock size={9} /> Pending
+      </span>
+    );
+  if (status === "rejected")
+    return (
+      <span className="flex items-center gap-1 text-[10px] font-medium text-red-400 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-full">
+        <UserX size={9} /> Not accepted
+      </span>
+    );
+  if (status === "accepted")
+    return (
+      <span className="flex items-center gap-1 text-[10px] font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-full">
+        <UserCheck size={9} /> Accepted
+      </span>
+    );
+  return null;
+}
+
+// ── Settlement arrow card ──────────────────────────────────────────────────────
+function TransactionRow({ from, to, amount }: { from: string; to: string; amount: number }) {
+  return (
+    <div className="flex items-center gap-2 p-3 rounded-xl bg-bg-hover border border-bg-border">
+      <div className="flex-1 min-w-0">
+        <p className="text-xs font-semibold text-red-400 truncate">{from}</p>
+        <p className="text-[10px] text-gray-600">pays</p>
+      </div>
+      <ArrowRight size={14} className="text-gray-600 flex-shrink-0" />
+      <div className="flex-1 min-w-0 text-right">
+        <p className="text-xs font-semibold text-emerald-400 truncate">{to}</p>
+        <p className="text-sm font-bold text-white">{formatCurrency(amount)}</p>
+      </div>
+    </div>
+  );
+}
+
 export default function TripDetail() {
   const { id } = useParams() as { id: string };
   const navigate = useNavigate();
   const [trip, setTrip] = useState<Trip | null>(null);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [allPeople, setAllPeople] = useState<Person[]>([]);
+  const [settlements, setSettlements] = useState<TripSettlements | null>(null);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<Tab>("overview");
   const [editOpen, setEditOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [addingMember, setAddingMember] = useState<number | null>(null);
+  const [togglingSimplify, setTogglingSimplify] = useState(false);
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<EditForm>();
 
   const load = async () => {
-    const [t, p, people] = await Promise.all([
-      tripsApi.get(Number(id)),
-      paymentsApi.list({ trip_id: Number(id), limit: 200 }),
+    const tripId = Number(id);
+    const [t, p, people, settle] = await Promise.all([
+      tripsApi.get(tripId),
+      paymentsApi.list({ trip_id: tripId, limit: 200 }),
       peopleApi.list(),
+      tripsApi.getSettlements(tripId).catch(() => null),
     ]);
     setTrip(t);
     setPayments(p);
     setAllPeople(people);
+    setSettlements(settle);
     setLoading(false);
   };
 
@@ -101,14 +150,26 @@ export default function TripDetail() {
     navigate("/trips");
   }
 
+  async function leaveTrip() {
+    if (!confirm("Leave this trip? You will no longer see it.")) return;
+    try {
+      await tripsApi.leave(Number(id));
+      toast.success("Left trip");
+      navigate("/trips");
+    } catch {
+      toast.error("Failed to leave trip");
+    }
+  }
+
   async function addMember(personId: number) {
     setAddingMember(personId);
     try {
       await tripsApi.addMember(Number(id), personId);
       toast.success("Member added!");
       load();
-    } catch {
-      toast.error("Failed to add member");
+    } catch (e: unknown) {
+      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      toast.error(msg || "Failed to add member");
     } finally {
       setAddingMember(null);
     }
@@ -121,6 +182,20 @@ export default function TripDetail() {
     load();
   }
 
+  async function toggleSimplify() {
+    if (!trip) return;
+    setTogglingSimplify(true);
+    try {
+      const updated = await tripsApi.toggleSimplify(Number(id), !trip.simplify_splits);
+      setTrip(updated);
+      toast.success(updated.simplify_splits ? "Simplified splits enabled" : "Showing basic splits");
+    } catch {
+      toast.error("Failed to update split mode");
+    } finally {
+      setTogglingSimplify(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-screen">
@@ -128,12 +203,11 @@ export default function TripDetail() {
       </div>
     );
   }
-
   if (!trip) return null;
 
   const dateRange = formatDateRange(trip.start_date, trip.end_date);
 
-  // Category breakdown from payments
+  // Category breakdown
   const categoryMap = new Map<string, { name: string; icon: string; color: string; total: number; count: number }>();
   for (const p of payments) {
     const key = p.category_name || "Uncategorized";
@@ -142,205 +216,396 @@ export default function TripDetail() {
       existing.total += p.amount;
       existing.count += 1;
     } else {
-      categoryMap.set(key, {
-        name: key,
-        icon: p.category_icon || "💰",
-        color: p.category_color || "#6b7280",
-        total: p.amount,
-        count: 1,
-      });
+      categoryMap.set(key, { name: key, icon: p.category_icon || "💰", color: p.category_color || "#6b7280", total: p.amount, count: 1 });
     }
   }
   const categoryBreakdown = Array.from(categoryMap.values()).sort((a, b) => b.total - a.total);
 
   // Members not yet on the trip
-  const memberIds = new Set(trip.members.map((m) => m.person_id));
-  const nonMembers = allPeople.filter((p) => !memberIds.has(p.id));
+  const memberPersonIds = new Set(trip.members.map((m) => m.person_id));
+  const nonMembers = allPeople.filter((p) => !memberPersonIds.has(p.id));
+
+  const tabs: { key: Tab; label: string; icon: React.ReactNode }[] = [
+    { key: "overview", label: "Overview", icon: <BarChart3 size={14} /> },
+    { key: "members", label: "Members", icon: <Users size={14} /> },
+    { key: "expenses", label: "Expenses", icon: <Receipt size={14} /> },
+    { key: "settlements", label: "Settlements", icon: <Wallet size={14} /> },
+  ];
+
+  const showTransactions = trip.simplify_splits
+    ? settlements?.simplified ?? []
+    : settlements?.basic ?? [];
 
   return (
-    <div className="p-6 lg:p-8 max-w-3xl mx-auto">
+    <div className="p-4 lg:p-8 max-w-3xl mx-auto">
       {/* Header */}
-      <div className="flex items-center gap-4 mb-8">
+      <div className="flex items-center gap-3 mb-6">
         <Link to="/trips">
           <button className="w-9 h-9 rounded-xl bg-bg-hover hover:bg-bg-card border border-bg-border flex items-center justify-center text-gray-400 hover:text-white transition-colors">
             <ArrowLeft size={16} />
           </button>
         </Link>
         <div className="flex-1 min-w-0">
-          <h1 className="text-xl font-bold text-white truncate">{trip.name}</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-white truncate">{trip.name}</h1>
+            {trip.is_owner && <Crown size={15} className="text-amber-400 flex-shrink-0" />}
+            {!trip.is_owner && <Share2 size={14} className="text-cyan-400 flex-shrink-0" />}
+          </div>
           {trip.destination && (
             <p className="text-sm text-gray-400 flex items-center gap-1 mt-0.5">
-              <MapPin size={12} /> {trip.destination}
+              <MapPin size={11} /> {trip.destination}
+              {!trip.is_owner && <span className="text-gray-600 ml-2">· by {trip.owner_name}</span>}
             </p>
           )}
         </div>
         <div className="flex gap-2">
-          <button
-            onClick={openEdit}
-            className="w-9 h-9 rounded-xl bg-bg-hover hover:bg-purple-500/20 border border-bg-border flex items-center justify-center text-gray-400 hover:text-purple-400 transition-all"
-          >
-            <Pencil size={15} />
-          </button>
-          <button
-            onClick={deleteTrip}
-            className="w-9 h-9 rounded-xl bg-bg-hover hover:bg-red-500/20 border border-bg-border flex items-center justify-center text-gray-400 hover:text-red-400 transition-all"
-          >
-            <Trash2 size={15} />
-          </button>
+          {trip.is_owner ? (
+            <>
+              <button onClick={openEdit} className="w-9 h-9 rounded-xl bg-bg-hover hover:bg-purple-500/20 border border-bg-border flex items-center justify-center text-gray-400 hover:text-purple-400 transition-all">
+                <Pencil size={15} />
+              </button>
+              <button onClick={deleteTrip} className="w-9 h-9 rounded-xl bg-bg-hover hover:bg-red-500/20 border border-bg-border flex items-center justify-center text-gray-400 hover:text-red-400 transition-all">
+                <Trash2 size={15} />
+              </button>
+            </>
+          ) : (
+            <button onClick={leaveTrip} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-bg-hover hover:bg-red-500/10 border border-bg-border text-gray-400 hover:text-red-400 text-xs transition-all">
+              <LogOut size={13} /> Leave
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Stats cards */}
-      <GlassCard gradient className="mb-6">
-        <div className="flex items-center gap-3 mb-5">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center">
-            <Plane size={22} className="text-white" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold text-white">{trip.name}</h2>
-            {dateRange && (
-              <p className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
-                <Calendar size={10} /> {dateRange}
-              </p>
-            )}
-            {trip.description && <p className="text-xs text-gray-500 mt-0.5">{trip.description}</p>}
-          </div>
+      {/* Stats strip */}
+      <div className="grid grid-cols-3 gap-3 mb-5">
+        <div className="bg-bg-secondary rounded-xl p-3 border border-bg-border text-center">
+          <p className="text-[10px] text-gray-500 mb-0.5">Total Spent</p>
+          <p className="text-lg font-bold text-cyan-400">{formatCurrency(trip.total_spent)}</p>
         </div>
-        <div className="grid grid-cols-3 gap-3">
-          <div className="bg-bg-primary/50 rounded-xl p-4 text-center">
-            <p className="text-xs text-gray-500 mb-1">Total Spent</p>
-            <p className="text-xl font-bold text-cyan-400">{formatCurrency(trip.total_spent)}</p>
-          </div>
-          <div className="bg-bg-primary/50 rounded-xl p-4 text-center">
-            <p className="text-xs text-gray-500 mb-1">Expenses</p>
-            <p className="text-xl font-bold text-white">{trip.payment_count}</p>
-          </div>
-          <div className="bg-bg-primary/50 rounded-xl p-4 text-center">
-            <p className="text-xs text-gray-500 mb-1">Members</p>
-            <p className="text-xl font-bold text-emerald-400">{trip.members.length}</p>
-          </div>
+        <div className="bg-bg-secondary rounded-xl p-3 border border-bg-border text-center">
+          <p className="text-[10px] text-gray-500 mb-0.5">Expenses</p>
+          <p className="text-lg font-bold text-white">{trip.payment_count}</p>
         </div>
-      </GlassCard>
+        <div className="bg-bg-secondary rounded-xl p-3 border border-bg-border text-center">
+          <p className="text-[10px] text-gray-500 mb-0.5">Members</p>
+          <p className="text-lg font-bold text-emerald-400">{trip.members.length}</p>
+        </div>
+      </div>
 
-      {/* Members */}
-      <GlassCard className="mb-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="font-semibold text-white flex items-center gap-2">
-            <Users size={15} className="text-emerald-400" /> Members
-          </h2>
+      {/* Tab bar */}
+      <div className="flex gap-1 p-1 bg-bg-secondary rounded-xl border border-bg-border mb-5">
+        {tabs.map((tab) => (
           <button
-            onClick={() => setMembersOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-medium transition-all"
+            key={tab.key}
+            onClick={() => setActiveTab(tab.key)}
+            className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-all ${
+              activeTab === tab.key
+                ? "bg-purple-600 text-white shadow-sm"
+                : "text-gray-400 hover:text-white hover:bg-bg-hover"
+            }`}
           >
-            <Plus size={12} /> Add
+            {tab.icon}
+            <span className="hidden sm:inline">{tab.label}</span>
           </button>
-        </div>
-        {trip.members.length === 0 ? (
-          <p className="text-sm text-gray-500 py-2">No members yet. Add people who were on this trip.</p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {trip.members.map((m) => (
-              <div
-                key={m.id}
-                className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-full bg-bg-hover border border-bg-border group"
-              >
-                <Avatar name={m.person_name} color={m.person_avatar_color} size="xs" />
-                <span className="text-xs text-white font-medium">{m.person_name}</span>
-                <button
-                  onClick={() => removeMember(m.person_id)}
-                  className="w-4 h-4 rounded-full opacity-0 group-hover:opacity-100 flex items-center justify-center text-gray-500 hover:text-red-400 transition-all"
-                >
-                  <X size={10} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </GlassCard>
+        ))}
+      </div>
 
-      {/* Category breakdown */}
-      {categoryBreakdown.length > 0 && (
-        <GlassCard className="mb-6">
-          <h2 className="font-semibold text-white mb-4">Spending by Category</h2>
-          <div className="space-y-2.5">
-            {categoryBreakdown.map((cat) => {
-              const pct = trip.total_spent > 0 ? (cat.total / trip.total_spent) * 100 : 0;
-              return (
-                <div key={cat.name}>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-sm text-gray-300">{cat.icon} {cat.name}</span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-gray-500">{cat.count} payments</span>
-                      <span className="text-sm font-medium text-white">{formatCurrency(cat.total)}</span>
-                    </div>
-                  </div>
-                  <div className="h-1.5 bg-bg-hover rounded-full overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all"
-                      style={{ width: `${pct}%`, backgroundColor: cat.color }}
-                    />
-                  </div>
+      {/* ── OVERVIEW TAB ────────────────────────────────────────────────────────── */}
+      {activeTab === "overview" && (
+        <div className="space-y-4">
+          {/* Trip info */}
+          {(dateRange || trip.description) && (
+            <GlassCard>
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500/20 to-blue-600/20 border border-cyan-500/20 flex items-center justify-center flex-shrink-0">
+                  <Plane size={18} className="text-cyan-400" />
                 </div>
-              );
-            })}
+                <div>
+                  {dateRange && (
+                    <p className="text-sm text-gray-300 flex items-center gap-1.5">
+                      <Calendar size={12} className="text-gray-500" /> {dateRange}
+                    </p>
+                  )}
+                  {trip.description && (
+                    <p className="text-sm text-gray-400 mt-1">{trip.description}</p>
+                  )}
+                </div>
+              </div>
+            </GlassCard>
+          )}
+
+          {/* Category breakdown */}
+          {categoryBreakdown.length > 0 ? (
+            <GlassCard>
+              <h2 className="font-semibold text-white mb-4 text-sm">Spending by Category</h2>
+              <div className="space-y-2.5">
+                {categoryBreakdown.map((cat) => {
+                  const pct = trip.total_spent > 0 ? (cat.total / trip.total_spent) * 100 : 0;
+                  return (
+                    <div key={cat.name}>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-sm text-gray-300">{cat.icon} {cat.name}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-gray-500">{cat.count} exp</span>
+                          <span className="text-sm font-medium text-white">{formatCurrency(cat.total)}</span>
+                        </div>
+                      </div>
+                      <div className="h-1.5 bg-bg-hover rounded-full overflow-hidden">
+                        <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: cat.color }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </GlassCard>
+          ) : (
+            <GlassCard>
+              <div className="text-center py-8">
+                <BarChart3 size={36} className="mx-auto text-gray-700 mb-2" />
+                <p className="text-sm text-gray-500">No expenses added yet</p>
+              </div>
+            </GlassCard>
+          )}
+        </div>
+      )}
+
+      {/* ── MEMBERS TAB ─────────────────────────────────────────────────────────── */}
+      {activeTab === "members" && (
+        <GlassCard>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="font-semibold text-white flex items-center gap-2 text-sm">
+              <Users size={14} className="text-emerald-400" /> Members ({trip.members.length})
+            </h2>
+            {trip.is_owner && (
+              <button
+                onClick={() => setMembersOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-medium transition-all"
+              >
+                <Plus size={12} /> Add
+              </button>
+            )}
           </div>
+
+          {/* Trip master row */}
+          <div className="flex items-center gap-3 p-3 rounded-xl bg-amber-500/5 border border-amber-500/15 mb-3">
+            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-sm font-bold text-white flex-shrink-0">
+              {trip.owner_name.charAt(0).toUpperCase()}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-white truncate">{trip.owner_name}</p>
+              <p className="text-[10px] text-gray-500">PayTrack user</p>
+            </div>
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-1 rounded-full flex-shrink-0">
+              <Crown size={10} /> Trip Master
+            </div>
+          </div>
+
+          {trip.members.length === 0 ? (
+            <p className="text-sm text-gray-500 py-4 text-center">No members added yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {trip.members.map((m) => (
+                <div
+                  key={m.id}
+                  className="flex items-center gap-3 p-3 rounded-xl bg-bg-hover border border-bg-border group"
+                >
+                  <Avatar name={m.person_name} color={m.person_avatar_color} size="sm" />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-sm font-medium text-white truncate">{m.person_name}</p>
+                      {m.invitation_status !== "none" && <InviteStatusBadge status={m.invitation_status} />}
+                    </div>
+                    {m.invitation_status === "none" && m.added_by_user_name && (
+                      <p className="text-[10px] text-gray-500 mt-0.5">
+                        Added by {m.added_by_user_name}
+                      </p>
+                    )}
+                    {m.invitation_status === "none" && !m.added_by_user_name && (
+                      <p className="text-[10px] text-gray-600 mt-0.5">Not on PayTrack</p>
+                    )}
+                    {m.invitation_status === "rejected" && (
+                      <p className="text-[10px] text-red-500/70 mt-0.5">(not accepted)</p>
+                    )}
+                  </div>
+                  {trip.is_owner && (
+                    <button
+                      onClick={() => removeMember(m.person_id)}
+                      className="w-7 h-7 rounded-lg opacity-0 group-hover:opacity-100 flex items-center justify-center text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-all"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </GlassCard>
       )}
 
-      {/* Payments */}
-      <GlassCard>
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="font-semibold text-white">Trip Expenses</h2>
-          <Link to={`/payments/new`}>
-            <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 text-xs font-medium transition-all">
-              <Plus size={12} /> Add expense
-            </button>
-          </Link>
-        </div>
-
-        {payments.length === 0 ? (
-          <div className="text-center py-12">
-            <CreditCard size={36} className="mx-auto text-gray-700 mb-3" />
-            <p className="text-gray-500 text-sm mb-1">No expenses yet for this trip</p>
-            <p className="text-gray-600 text-xs">When adding a payment, select this trip to track it here</p>
+      {/* ── EXPENSES TAB ────────────────────────────────────────────────────────── */}
+      {activeTab === "expenses" && (
+        <GlassCard>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="font-semibold text-white text-sm">Trip Expenses</h2>
+            <Link to="/payments/new">
+              <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 text-xs font-medium transition-all">
+                <Plus size={12} /> Add expense
+              </button>
+            </Link>
           </div>
-        ) : (
-          <div className="space-y-2">
-            {payments.map((p) => (
-              <Link key={p.id} to={`/payments/${p.id}`}>
-                <div className="flex items-center gap-3 p-3 rounded-xl hover:bg-bg-hover transition-colors group">
-                  <div
-                    className="w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0"
-                    style={{ backgroundColor: `${p.category_color || "#6b7280"}20` }}
-                  >
-                    {p.category_icon || "💰"}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{p.description}</p>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <p className="text-xs text-gray-500">{formatDate(p.date)}</p>
-                      {p.merchant && <p className="text-xs text-gray-600">· {p.merchant}</p>}
+
+          {payments.length === 0 ? (
+            <div className="text-center py-12">
+              <CreditCard size={36} className="mx-auto text-gray-700 mb-3" />
+              <p className="text-gray-500 text-sm mb-1">No expenses yet for this trip</p>
+              <p className="text-gray-600 text-xs">When adding a payment, select this trip to track it here</p>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {payments.map((p) => (
+                <Link key={p.id} to={`/payments/${p.id}`}>
+                  <div className="flex items-center gap-3 p-3 rounded-xl hover:bg-bg-hover transition-colors group">
+                    <div
+                      className="w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0"
+                      style={{ backgroundColor: `${p.category_color || "#6b7280"}20` }}
+                    >
+                      {p.category_icon || "💰"}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-white truncate">{p.description}</p>
+                      <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                        <p className="text-xs text-gray-500">{formatDate(p.date)}</p>
+                        {p.merchant && <p className="text-xs text-gray-600">· {p.merchant}</p>}
+                      </div>
+                    </div>
+                    <div className="flex-shrink-0 text-right">
+                      <p className="text-sm font-bold text-white">{formatCurrency(p.amount)}</p>
+                      {p.is_split && (
+                        <span className="text-[10px] text-cyan-400 bg-cyan-500/10 px-1.5 py-0.5 rounded-full">Split</span>
+                      )}
                     </div>
                   </div>
-                  <div className="flex-shrink-0 text-right">
-                    <p className="text-sm font-bold text-white">{formatCurrency(p.amount)}</p>
-                    {p.is_split && <Badge color="#06b6d4" className="text-[10px]">Split</Badge>}
-                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </GlassCard>
+      )}
+
+      {/* ── SETTLEMENTS TAB ─────────────────────────────────────────────────────── */}
+      {activeTab === "settlements" && (
+        <div className="space-y-4">
+          {!settlements?.has_splits ? (
+            <GlassCard>
+              <div className="text-center py-10">
+                <Wallet size={36} className="mx-auto text-gray-700 mb-3" />
+                <p className="text-gray-400 text-sm font-medium mb-1">No split expenses in this trip</p>
+                <p className="text-gray-600 text-xs">Add expenses with splits to see who owes what</p>
+              </div>
+            </GlassCard>
+          ) : (
+            <>
+              {/* Net balances */}
+              <GlassCard>
+                <h2 className="font-semibold text-white text-sm mb-3">Net Balances</h2>
+                <p className="text-[11px] text-gray-500 mb-3">Each person's overall position across all split expenses</p>
+                <div className="space-y-2">
+                  {settlements.net_balances.map((b) => (
+                    <div key={b.name} className="flex items-center justify-between p-2.5 rounded-xl bg-bg-hover border border-bg-border">
+                      <span className="text-sm text-gray-200 font-medium">{b.name}</span>
+                      <div className="flex items-center gap-2">
+                        {b.amount > 0 ? (
+                          <>
+                            <span className="text-[10px] text-emerald-500 bg-emerald-500/10 px-1.5 py-0.5 rounded-full">is owed</span>
+                            <span className="text-sm font-bold text-emerald-400">{formatCurrency(b.amount)}</span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-[10px] text-red-500 bg-red-500/10 px-1.5 py-0.5 rounded-full">owes</span>
+                            <span className="text-sm font-bold text-red-400">{formatCurrency(-b.amount)}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              </Link>
-            ))}
-          </div>
-        )}
-      </GlassCard>
+              </GlassCard>
+
+              {/* Simplify toggle (only trip master can change) */}
+              <GlassCard>
+                <div className="flex items-start justify-between gap-3 mb-4">
+                  <div>
+                    <h2 className="font-semibold text-white text-sm flex items-center gap-2">
+                      {trip.simplify_splits ? (
+                        <><Shuffle size={14} className="text-purple-400" /> Simplified Settlements</>
+                      ) : (
+                        <><Receipt size={14} className="text-gray-400" /> Basic Settlements</>
+                      )}
+                    </h2>
+                    <p className="text-[11px] text-gray-500 mt-0.5">
+                      {trip.simplify_splits
+                        ? `${showTransactions.length} transaction${showTransactions.length !== 1 ? "s" : ""} (minimized from ${settlements.basic.length})`
+                        : `${showTransactions.length} transaction${showTransactions.length !== 1 ? "s" : ""} (direct splits)`}
+                    </p>
+                  </div>
+                  {trip.is_owner && (
+                    <button
+                      onClick={toggleSimplify}
+                      disabled={togglingSimplify}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex-shrink-0 ${
+                        trip.simplify_splits
+                          ? "bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 border border-purple-500/30"
+                          : "bg-bg-hover text-gray-400 hover:text-purple-400 hover:bg-purple-500/10 border border-bg-border"
+                      }`}
+                    >
+                      {togglingSimplify ? (
+                        <div className="w-3 h-3 border border-current border-t-transparent rounded-full animate-spin" />
+                      ) : (
+                        <Shuffle size={12} />
+                      )}
+                      {trip.simplify_splits ? "Simplified" : "Simplify"}
+                    </button>
+                  )}
+                </div>
+
+                {/* Simplified explanation */}
+                {trip.simplify_splits && settlements.basic.length > settlements.simplified.length && (
+                  <div className="flex items-start gap-2 p-3 rounded-xl bg-purple-500/5 border border-purple-500/15 mb-3">
+                    <Info size={13} className="text-purple-400 flex-shrink-0 mt-0.5" />
+                    <p className="text-[11px] text-gray-400">
+                      Reduced from <span className="text-white font-medium">{settlements.basic.length} transactions</span> to{" "}
+                      <span className="text-purple-300 font-medium">{settlements.simplified.length} transactions</span> by
+                      chaining debts. Each person pays who they ultimately owe, eliminating middlemen.
+                    </p>
+                  </div>
+                )}
+
+                {!trip.is_owner && (
+                  <div className="flex items-center gap-1.5 text-[11px] text-gray-500 mb-3">
+                    <Crown size={11} className="text-amber-400" />
+                    Only <span className="text-amber-300 mx-0.5">{trip.owner_name}</span> (trip master) can toggle split simplification
+                  </div>
+                )}
+
+                {showTransactions.length === 0 ? (
+                  <p className="text-sm text-gray-500 text-center py-4">All splits are settled!</p>
+                ) : (
+                  <div className="space-y-2">
+                    {showTransactions.map((tx, i) => (
+                      <TransactionRow key={i} from={tx.from_name} to={tx.to_name} amount={tx.amount} />
+                    ))}
+                  </div>
+                )}
+              </GlassCard>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Edit Modal */}
       <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Edit Trip">
         <form onSubmit={handleSubmit(onSaveEdit)} className="p-6 space-y-4">
-          <Input
-            label="Trip Name *"
-            error={errors.name?.message}
-            {...register("name", { required: "Name is required" })}
-          />
+          <Input label="Trip Name *" error={errors.name?.message} {...register("name", { required: "Name is required" })} />
           <Input label="Destination" {...register("destination")} />
           <Textarea label="Description" rows={2} {...register("description")} />
           <div className="grid grid-cols-2 gap-3">
@@ -348,9 +613,7 @@ export default function TripDetail() {
             <Input label="End Date" type="date" {...register("end_date")} />
           </div>
           <div className="flex gap-3 pt-2">
-            <Button type="button" variant="secondary" className="flex-1" onClick={() => setEditOpen(false)}>
-              Cancel
-            </Button>
+            <Button type="button" variant="secondary" className="flex-1" onClick={() => setEditOpen(false)}>Cancel</Button>
             <Button type="submit" loading={saving} className="flex-1">Save Changes</Button>
           </div>
         </form>
@@ -372,6 +635,11 @@ export default function TripDetail() {
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-white truncate">{person.name}</p>
                   {person.phone && <p className="text-xs text-gray-500">{person.phone}</p>}
+                  {person.linked_user_id && (
+                    <p className="text-[10px] text-cyan-400 mt-0.5 flex items-center gap-1">
+                      <UserCheck size={9} /> PayTrack user
+                    </p>
+                  )}
                 </div>
                 <button
                   onClick={() => addMember(person.id)}
@@ -387,9 +655,7 @@ export default function TripDetail() {
               </div>
             ))
           )}
-          <Button variant="secondary" className="w-full mt-2" onClick={() => setMembersOpen(false)}>
-            Done
-          </Button>
+          <Button variant="secondary" className="w-full mt-2" onClick={() => setMembersOpen(false)}>Done</Button>
         </div>
       </Modal>
     </div>

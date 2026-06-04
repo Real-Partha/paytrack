@@ -43,6 +43,20 @@ def _migrate():
                 conn.execute(text("ALTER TABLE categories ADD COLUMN owner_id INTEGER"))
             if "owner_id" not in _cols("trips"):
                 conn.execute(text("ALTER TABLE trips ADD COLUMN owner_id INTEGER"))
+            if "simplify_splits" not in _cols("trips"):
+                conn.execute(text("ALTER TABLE trips ADD COLUMN simplify_splits BOOLEAN DEFAULT 0"))
+
+            tm_cols = _cols("trip_members")
+            if "added_by_user_id" not in tm_cols:
+                conn.execute(text("ALTER TABLE trip_members ADD COLUMN added_by_user_id INTEGER"))
+            if "linked_user_id" not in tm_cols:
+                conn.execute(text("ALTER TABLE trip_members ADD COLUMN linked_user_id INTEGER"))
+            if "invitation_status" not in tm_cols:
+                conn.execute(text("ALTER TABLE trip_members ADD COLUMN invitation_status VARCHAR DEFAULT 'none'"))
+            if "invited_at" not in tm_cols:
+                conn.execute(text("ALTER TABLE trip_members ADD COLUMN invited_at DATETIME"))
+            if "responded_at" not in tm_cols:
+                conn.execute(text("ALTER TABLE trip_members ADD COLUMN responded_at DATETIME"))
         else:
             # PostgreSQL — IF NOT EXISTS is safe to run on every startup
             conn.execute(text("ALTER TABLE payments ADD COLUMN IF NOT EXISTS bill_content BYTEA"))
@@ -53,6 +67,12 @@ def _migrate():
             conn.execute(text("ALTER TABLE payment_methods ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
             conn.execute(text("ALTER TABLE categories ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
             conn.execute(text("ALTER TABLE trips ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
+            conn.execute(text("ALTER TABLE trips ADD COLUMN IF NOT EXISTS simplify_splits BOOLEAN DEFAULT FALSE"))
+            conn.execute(text("ALTER TABLE trip_members ADD COLUMN IF NOT EXISTS added_by_user_id INTEGER REFERENCES users(id)"))
+            conn.execute(text("ALTER TABLE trip_members ADD COLUMN IF NOT EXISTS linked_user_id INTEGER REFERENCES users(id)"))
+            conn.execute(text("ALTER TABLE trip_members ADD COLUMN IF NOT EXISTS invitation_status VARCHAR DEFAULT 'none'"))
+            conn.execute(text("ALTER TABLE trip_members ADD COLUMN IF NOT EXISTS invited_at TIMESTAMP WITH TIME ZONE"))
+            conn.execute(text("ALTER TABLE trip_members ADD COLUMN IF NOT EXISTS responded_at TIMESTAMP WITH TIME ZONE"))
         conn.commit()
 
 

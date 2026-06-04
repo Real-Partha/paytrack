@@ -3,6 +3,7 @@ import type {
   Payment, Person, PaymentMethod, Category,
   OverviewStats, CategorySpend, TimeSeriesPoint,
   PaymentMethodSpend, PersonOwed, Split, Trip, TripMember, LinkedUser,
+  TripInvitation, TripSettlements,
 } from "./types";
 import type { AuthUser } from "./auth";
 import { getStoredToken } from "./auth";
@@ -200,6 +201,18 @@ export const tripsApi = {
     api.post<TripMember>(`/api/trips/${tripId}/members`, { person_id }).then((r) => r.data),
   removeMember: (tripId: number, personId: number) =>
     api.delete(`/api/trips/${tripId}/members/${personId}`),
+
+  getInvitations: () =>
+    api.get<TripInvitation[]>("/api/trips/invitations").then((r) => r.data),
+  respondToInvitation: (memberId: number, accept: boolean) =>
+    api.post<{ status: string }>(`/api/trips/invitations/${memberId}/respond`, { accept })
+      .then((r) => r.data),
+  getSettlements: (tripId: number) =>
+    api.get<TripSettlements>(`/api/trips/${tripId}/settlements`).then((r) => r.data),
+  toggleSimplify: (tripId: number, simplify_splits: boolean) =>
+    api.patch<Trip>(`/api/trips/${tripId}/simplify-splits`, { simplify_splits }).then((r) => r.data),
+  leave: (tripId: number) =>
+    api.post(`/api/trips/${tripId}/leave`),
 };
 
 export const imageUrl = (filename: string | null | undefined): string => {

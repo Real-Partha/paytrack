@@ -82,6 +82,9 @@ export interface TripMember {
   person_id: number;
   person_name: string;
   person_avatar_color: string;
+  added_by_user_name?: string | null;
+  linked_user_id?: number | null;
+  invitation_status: "none" | "pending" | "accepted" | "rejected";
 }
 
 export interface Trip {
@@ -95,6 +98,39 @@ export interface Trip {
   members: TripMember[];
   total_spent: number;
   payment_count: number;
+  is_owner: boolean;
+  simplify_splits: boolean;
+  owner_name: string;
+  owner_id: number;
+  my_invitation_status?: string | null;
+}
+
+export interface TripInvitation {
+  member_id: number;
+  trip_id: number;
+  trip_name: string;
+  trip_destination?: string | null;
+  invited_by_name: string;
+  member_count: number;
+  created_at: string;
+}
+
+export interface SettlementTransaction {
+  from_name: string;
+  to_name: string;
+  amount: number;
+}
+
+export interface NetBalance {
+  name: string;
+  amount: number;
+}
+
+export interface TripSettlements {
+  basic: SettlementTransaction[];
+  simplified: SettlementTransaction[];
+  net_balances: NetBalance[];
+  has_splits: boolean;
 }
 
 export interface OverviewStats {

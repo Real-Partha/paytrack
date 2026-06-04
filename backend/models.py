@@ -83,6 +83,7 @@ class Trip(Base):
     description = Column(Text, nullable=True)
     start_date = Column(DateTime(timezone=True), nullable=True)
     end_date = Column(DateTime(timezone=True), nullable=True)
+    simplify_splits = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     owner = relationship("User", back_populates="trips")
@@ -95,9 +96,19 @@ class TripMember(Base):
     id = Column(Integer, primary_key=True, index=True)
     trip_id = Column(Integer, ForeignKey("trips.id"), nullable=False)
     person_id = Column(Integer, ForeignKey("people.id"), nullable=False)
+    # Who added this member (always set)
+    added_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    # If the person is a PayTrack user — their user id
+    linked_user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    # none | pending | accepted | rejected
+    invitation_status = Column(String, default="none")
+    invited_at = Column(DateTime(timezone=True), nullable=True)
+    responded_at = Column(DateTime(timezone=True), nullable=True)
 
     trip = relationship("Trip", back_populates="members")
     person = relationship("Person", back_populates="trip_memberships")
+    added_by_user = relationship("User", foreign_keys=[added_by_user_id])
+    linked_user = relationship("User", foreign_keys=[linked_user_id])
 
 
 class Payment(Base):
