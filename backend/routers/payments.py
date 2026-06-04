@@ -165,17 +165,19 @@ def _get_owned_payment(payment_id: int, current_user: models.User, db: Session) 
 
 
 def _get_accessible_payment(payment_id: int, current_user: models.User, db: Session) -> models.Payment:
-    """Read-only access: owner OR accepted member of the payment's trip."""
+    """Read-only access: payment owner, trip owner, or any member of the payment's trip."""
     p = db.query(models.Payment).filter(models.Payment.id == payment_id).first()
     if not p:
         raise HTTPException(404, "Payment not found")
     if p.owner_id == current_user.id:
         return p
     if p.trip_id:
+        trip = db.query(models.Trip).filter(models.Trip.id == p.trip_id).first()
+        if trip and trip.owner_id == current_user.id:
+            return p
         member = db.query(models.TripMember).filter(
             models.TripMember.trip_id == p.trip_id,
             models.TripMember.linked_user_id == current_user.id,
-            models.TripMember.invitation_status == "accepted",
         ).first()
         if member:
             return p

@@ -92,16 +92,16 @@ def list_people(
         .filter(models.UserContact.owner_user_id == current_user.id)
         .all()
     )
-    # Also include canonical persons of all trip members in trips where user is owner or accepted member
-    # (needed so payment split picker shows all trip members even if not explicitly in contacts)
+    # Also include canonical persons of all trip members AND trip owners for trips the user
+    # is involved in (owned or any-status member). Needed so the split picker shows everyone.
     owned_trip_ids = [r[0] for r in db.query(models.Trip.id).filter(models.Trip.owner_id == current_user.id).all()]
-    accepted_trip_ids = [r[0] for r in db.query(models.TripMember.trip_id).filter(
+    member_trip_ids = [r[0] for r in db.query(models.TripMember.trip_id).filter(
         models.TripMember.linked_user_id == current_user.id,
-        models.TripMember.invitation_status == "accepted",
     ).all()]
-    all_trip_ids = list(set(owned_trip_ids + accepted_trip_ids))
+    all_trip_ids = list(set(owned_trip_ids + member_trip_ids))
     trip_member_persons: list[models.Person] = []
     if all_trip_ids:
+        # Canonical persons of all TripMembers in those trips
         trip_member_person_ids = [r[0] for r in db.query(models.TripMember.person_id).filter(
             models.TripMember.trip_id.in_(all_trip_ids),
         ).distinct().all()]
@@ -110,6 +110,16 @@ def list_people(
                 models.Person.id.in_(trip_member_person_ids),
                 models.Person.is_canonical == True,
             ).all()
+        # Also include canonical persons of trip owners (they are not in TripMember)
+        trip_owner_user_ids = [r[0] for r in db.query(models.Trip.owner_id).filter(
+            models.Trip.id.in_(all_trip_ids),
+        ).distinct().all()]
+        if trip_owner_user_ids:
+            owner_canonical = db.query(models.Person).filter(
+                models.Person.canonical_for_user_id.in_(trip_owner_user_ids),
+                models.Person.is_canonical == True,
+            ).all()
+            trip_member_persons = trip_member_persons + owner_canonical
 
     # Deduplicate by person id; exclude the current user's own canonical person
     seen_ids: set[int] = set()
@@ -229,21 +239,14 @@ def remove_contact(
     current_user: models.User = Depends(get_current_user),
 ):
     """Remove a PayTrack user from your contacts (does not delete the Person)."""
-    contact = db.query(models.UserContact).filter(
-        models.UserContact.owner_user_id == current_user.id,
-        models.UserContact.canonical_person_id == canonical_person_id,
-    ).first()
-    if not contact:
-        raise HTTPException(404, "Contact not found")
-
-    # Block removal if this person is a member of any trip owned by the current user
-    # or any trip the current user has accepted
+    # Collect all trips the current user is involved in (owned or any-status member)
     owned_trip_ids = [r[0] for r in db.query(models.Trip.id).filter(models.Trip.owner_id == current_user.id).all()]
-    accepted_trip_ids = [r[0] for r in db.query(models.TripMember.trip_id).filter(
+    member_trip_ids = [r[0] for r in db.query(models.TripMember.trip_id).filter(
         models.TripMember.linked_user_id == current_user.id,
-        models.TripMember.invitation_status == "accepted",
     ).all()]
-    all_trip_ids = list(set(owned_trip_ids + accepted_trip_ids))
+    all_trip_ids = list(set(owned_trip_ids + member_trip_ids))
+
+    # Block if this person is an active trip member in any of those trips
     if all_trip_ids:
         in_trip = db.query(models.TripMember).filter(
             models.TripMember.person_id == canonical_person_id,
@@ -252,7 +255,24 @@ def remove_contact(
         if in_trip:
             trip = db.query(models.Trip).filter(models.Trip.id == in_trip.trip_id).first()
             trip_name = trip.name if trip else "one of your trips"
-            raise HTTPException(400, f"This contact is a member of \"{trip_name}\" and cannot be removed from your contacts while they are part of that trip.")
+            raise HTTPException(400, f"This contact is a member of \"{trip_name}\" and cannot be removed while they are part of that trip.")
+
+    # Block if this person is the owner of any of those trips
+    person = db.query(models.Person).filter(models.Person.id == canonical_person_id).first()
+    if person and person.canonical_for_user_id and all_trip_ids:
+        owns_trip = db.query(models.Trip).filter(
+            models.Trip.owner_id == person.canonical_for_user_id,
+            models.Trip.id.in_(all_trip_ids),
+        ).first()
+        if owns_trip:
+            raise HTTPException(400, f"This contact is the owner of \"{owns_trip.name}\" and cannot be removed while you are part of that trip.")
+
+    contact = db.query(models.UserContact).filter(
+        models.UserContact.owner_user_id == current_user.id,
+        models.UserContact.canonical_person_id == canonical_person_id,
+    ).first()
+    if not contact:
+        raise HTTPException(404, "Contact not found")
 
     db.delete(contact)
     db.commit()
