@@ -39,9 +39,20 @@ def _get_my_person_ids(t: models.Trip, current_user_id: int) -> set:
     return ids
 
 
-def _compute_my_spend(t: models.Trip, current_user_id: int) -> float:
+def _compute_my_spend(t: models.Trip, current_user_id: int, db: Session) -> float:
     """Net personal cost: what the user paid minus what they get back, plus what they owe others."""
     my_person_ids = _get_my_person_ids(t, current_user_id)
+
+    # Direct DB lookup: catch persons whose Person.linked_user_id matches even when
+    # TripMember.linked_user_id is stale (was NULL when the member was created).
+    split_person_ids = {s.person_id for p in t.payments for s in p.splits}
+    if split_person_ids:
+        extra = {r[0] for r in db.query(models.Person.id).filter(
+            models.Person.id.in_(split_person_ids),
+            models.Person.linked_user_id == current_user_id,
+        ).all()}
+        my_person_ids |= extra
+
     total = 0.0
     for payment in t.payments:
         if payment.owner_id == current_user_id:
@@ -54,7 +65,7 @@ def _compute_my_spend(t: models.Trip, current_user_id: int) -> float:
     return round(total, 2)
 
 
-def _build_trip_out(t: models.Trip, current_user_id: int) -> schemas.TripOut:
+def _build_trip_out(t: models.Trip, current_user_id: int, db: Session) -> schemas.TripOut:
     is_owner = t.owner_id == current_user_id
 
     my_invitation_status = None
@@ -83,7 +94,7 @@ def _build_trip_out(t: models.Trip, current_user_id: int) -> schemas.TripOut:
         owner_name=t.owner.display_name if t.owner else "",
         owner_id=t.owner_id or 0,
         my_invitation_status=my_invitation_status,
-        my_spend=_compute_my_spend(t, current_user_id),
+        my_spend=_compute_my_spend(t, current_user_id, db),
     )
 
 
@@ -205,7 +216,7 @@ def list_trips(
         ).all()
 
     all_trips = sorted(owned + shared, key=lambda t: t.created_at, reverse=True)
-    return [_build_trip_out(t, current_user.id) for t in all_trips]
+    return [_build_trip_out(t, current_user.id, db) for t in all_trips]
 
 
 @router.post("", response_model=schemas.TripOut, status_code=201)
@@ -240,7 +251,7 @@ def create_trip(
 
     db.commit()
     db.refresh(trip)
-    return _build_trip_out(trip, current_user.id)
+    return _build_trip_out(trip, current_user.id, db)
 
 
 @router.get("/{trip_id}", response_model=schemas.TripOut)
@@ -249,7 +260,7 @@ def get_trip(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    return _build_trip_out(_get_accessible_trip(trip_id, current_user, db), current_user.id)
+    return _build_trip_out(_get_accessible_trip(trip_id, current_user, db), current_user.id, db)
 
 
 @router.put("/{trip_id}", response_model=schemas.TripOut)
@@ -264,7 +275,7 @@ def update_trip(
         setattr(t, k, v)
     db.commit()
     db.refresh(t)
-    return _build_trip_out(t, current_user.id)
+    return _build_trip_out(t, current_user.id, db)
 
 
 @router.delete("/{trip_id}", status_code=204)
@@ -292,7 +303,7 @@ def toggle_simplify_splits(
     t.simplify_splits = body.simplify_splits
     db.commit()
     db.refresh(t)
-    return _build_trip_out(t, current_user.id)
+    return _build_trip_out(t, current_user.id, db)
 
 
 @router.get("/{trip_id}/settlements", response_model=schemas.TripSettlementsOut)
