@@ -4,7 +4,7 @@ import {
   ArrowLeft, Plane, MapPin, Calendar, IndianRupee, Users,
   Plus, Trash2, CreditCard, Pencil, Check, X, Crown,
   Clock, UserCheck, UserX, Share2, ArrowRight,
-  BarChart3, Receipt, Wallet, Shuffle, LogOut, Info,
+  BarChart3, Receipt, Wallet, Shuffle, LogOut, Info, ChevronDown,
 } from "lucide-react";
 import GlassCard from "@/components/ui/GlassCard";
 import Avatar from "@/components/ui/Avatar";
@@ -91,6 +91,7 @@ export default function TripDetail() {
   const [saving, setSaving] = useState(false);
   const [addingMember, setAddingMember] = useState<number | null>(null);
   const [togglingSimplify, setTogglingSimplify] = useState(false);
+  const [calcExpanded, setCalcExpanded] = useState(false);
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<EditForm>();
 
@@ -277,18 +278,23 @@ export default function TripDetail() {
       </div>
 
       {/* Stats strip */}
-      <div className="grid grid-cols-3 gap-3 mb-5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
         <div className="bg-bg-secondary rounded-xl p-3 border border-bg-border text-center">
-          <p className="text-[10px] text-gray-500 mb-0.5">Total Spent</p>
-          <p className="text-lg font-bold text-cyan-400">{formatCurrency(trip.total_spent)}</p>
+          <p className="text-[10px] text-gray-500 mb-0.5">Trip Total</p>
+          <p className="text-base font-bold text-cyan-400">{formatCurrency(trip.total_spent)}</p>
+        </div>
+        <div className="bg-bg-secondary rounded-xl p-3 border border-purple-500/20 text-center relative">
+          <p className="text-[10px] text-purple-400/70 mb-0.5">My Spend</p>
+          <p className="text-base font-bold text-purple-300">{formatCurrency(trip.my_spend)}</p>
+          <div className="absolute inset-0 rounded-xl bg-purple-500/5 pointer-events-none" />
         </div>
         <div className="bg-bg-secondary rounded-xl p-3 border border-bg-border text-center">
           <p className="text-[10px] text-gray-500 mb-0.5">Expenses</p>
-          <p className="text-lg font-bold text-white">{trip.payment_count}</p>
+          <p className="text-base font-bold text-white">{trip.payment_count}</p>
         </div>
         <div className="bg-bg-secondary rounded-xl p-3 border border-bg-border text-center">
           <p className="text-[10px] text-gray-500 mb-0.5">Members</p>
-          <p className="text-lg font-bold text-emerald-400">{trip.members.length}</p>
+          <p className="text-base font-bold text-emerald-400">{trip.members.length}</p>
         </div>
       </div>
 
@@ -594,6 +600,74 @@ export default function TripDetail() {
                     {showTransactions.map((tx, i) => (
                       <TransactionRow key={i} from={tx.from_name} to={tx.to_name} amount={tx.amount} />
                     ))}
+                  </div>
+                )}
+
+                {/* Calculation breakdown — only visible in simplified mode when it actually helped */}
+                {trip.simplify_splits && settlements && settlements.basic.length > settlements.simplified.length && (
+                  <div className="mt-3 border-t border-bg-border pt-3">
+                    <button
+                      onClick={() => setCalcExpanded(!calcExpanded)}
+                      className="flex items-center gap-2 w-full text-left text-xs text-gray-500 hover:text-gray-300 transition-colors"
+                    >
+                      <ChevronDown
+                        size={14}
+                        className={`transition-transform flex-shrink-0 ${calcExpanded ? "rotate-180" : ""}`}
+                      />
+                      How were {settlements.basic.length} transactions simplified to {settlements.simplified.length}?
+                    </button>
+
+                    {calcExpanded && (
+                      <div className="mt-3 space-y-3">
+                        {/* Step 1: Original transactions */}
+                        <div>
+                          <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-2">
+                            Step 1 — Original {settlements.basic.length} transactions
+                          </p>
+                          <div className="space-y-1.5">
+                            {settlements.basic.map((tx, i) => (
+                              <div key={i} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-bg-primary/60 border border-bg-border">
+                                <span className="text-xs text-red-400 font-medium">{tx.from_name}</span>
+                                <ArrowRight size={10} className="text-gray-600 flex-shrink-0" />
+                                <span className="text-xs text-emerald-400 font-medium">{tx.to_name}</span>
+                                <span className="ml-auto text-xs font-semibold text-white">{formatCurrency(tx.amount)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Step 2: Net positions */}
+                        <div>
+                          <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-2">
+                            Step 2 — Calculate net positions
+                          </p>
+                          <div className="space-y-1.5">
+                            {settlements.net_balances.map((b) => (
+                              <div key={b.name} className="flex items-center justify-between px-3 py-2 rounded-lg bg-bg-primary/60 border border-bg-border">
+                                <span className="text-xs text-gray-300 font-medium">{b.name}</span>
+                                <div className="flex items-center gap-1.5">
+                                  {b.amount > 0 ? (
+                                    <span className="text-xs text-emerald-400">is owed {formatCurrency(b.amount)}</span>
+                                  ) : (
+                                    <span className="text-xs text-red-400">owes {formatCurrency(-b.amount)}</span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Step 3: Result */}
+                        <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg bg-purple-500/8 border border-purple-500/20">
+                          <Shuffle size={12} className="text-purple-400 flex-shrink-0" />
+                          <p className="text-[11px] text-gray-400">
+                            Greedy settlement: largest debtor pays largest creditor first, repeat until clear.
+                            Reduced from <span className="text-white font-semibold">{settlements.basic.length}</span> to{" "}
+                            <span className="text-purple-300 font-semibold">{settlements.simplified.length}</span> transactions.
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </GlassCard>

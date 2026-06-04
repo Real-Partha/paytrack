@@ -293,6 +293,7 @@ class TripOut(BaseModel):
     owner_name: str = ""
     owner_id: int = 0
     my_invitation_status: Optional[str] = None
+    my_spend: float = 0.0  # current user's net personal cost in this trip
 
     model_config = {"from_attributes": True}
 

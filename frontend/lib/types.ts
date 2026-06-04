@@ -103,6 +103,7 @@ export interface Trip {
   owner_name: string;
   owner_id: number;
   my_invitation_status?: string | null;
+  my_spend: number;
 }
 
 export interface TripInvitation {

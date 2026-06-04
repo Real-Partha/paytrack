@@ -33,6 +33,12 @@ export default function NewPayment() {
   const [splits, setSplits] = useState<SplitEntry[]>([]);
   const [selectedTripId, setSelectedTripId] = useState<number | null>(null);
   const [isSplit, setIsSplit] = useState(false);
+
+  const selectedTrip = trips.find((t) => t.id === selectedTripId) ?? null;
+  // When a trip is selected, only show that trip's members in the split calculator
+  const splitPeople = selectedTrip
+    ? people.filter((p) => selectedTrip.members.some((m) => m.person_id === p.id))
+    : people;
   const [saving, setSaving] = useState(false);
 
   // Controlled selection state — avoids unreliable CSS :has() tricks
@@ -269,7 +275,7 @@ export default function NewPayment() {
                   <button
                     key={trip.id}
                     type="button"
-                    onClick={() => setSelectedTripId(active ? null : trip.id)}
+                    onClick={() => { setSelectedTripId(active ? null : trip.id); setSplits([]); }}
                     className={cn(
                       "flex items-center gap-3 p-3 rounded-xl border transition-all text-left",
                       active
@@ -329,13 +335,29 @@ export default function NewPayment() {
             </label>
           </div>
           {isSplit && (
-            people.length === 0 ? (
+            splitPeople.length === 0 ? (
               <div className="text-center py-4">
-                <p className="text-sm text-gray-500 mb-3">No people added yet</p>
-                <Link to="/people"><Button variant="outline" size="sm">Add people</Button></Link>
+                {selectedTrip ? (
+                  <>
+                    <p className="text-sm text-gray-500 mb-1">No members in this trip yet</p>
+                    <p className="text-xs text-gray-600">Add members to the trip first to split with them</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm text-gray-500 mb-3">No people added yet</p>
+                    <Link to="/people"><Button variant="outline" size="sm">Add people</Button></Link>
+                  </>
+                )}
               </div>
             ) : (
-              <SplitCalculator total={Number(amount) || 0} people={people} value={splits} onChange={setSplits} />
+              <>
+                {selectedTrip && (
+                  <p className="text-xs text-cyan-500/80 flex items-center gap-1.5 -mt-1">
+                    <Plane size={10} /> Showing {splitPeople.length} member{splitPeople.length !== 1 ? "s" : ""} of {selectedTrip.name}
+                  </p>
+                )}
+                <SplitCalculator total={Number(amount) || 0} people={splitPeople} value={splits} onChange={setSplits} />
+              </>
             )
           )}
         </GlassCard>

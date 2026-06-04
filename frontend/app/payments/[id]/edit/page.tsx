@@ -38,6 +38,11 @@ export default function EditPayment() {
   const [selectedMethodId, setSelectedMethodId] = useState<number | null>(null);
   const [selectedTripId, setSelectedTripId] = useState<number | null>(null);
 
+  const selectedTrip = trips.find((t) => t.id === selectedTripId) ?? null;
+  const splitPeople = selectedTrip
+    ? people.filter((p) => selectedTrip.members.some((m) => m.person_id === p.id))
+    : people;
+
   // Bill image state
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -253,7 +258,7 @@ export default function EditPayment() {
                   <button
                     key={trip.id}
                     type="button"
-                    onClick={() => setSelectedTripId(active ? null : trip.id)}
+                    onClick={() => { setSelectedTripId(active ? null : trip.id); setSplits([]); }}
                     className="flex items-center gap-3 w-full p-2.5 rounded-xl border transition-all text-left"
                     style={
                       active
@@ -369,8 +374,24 @@ export default function EditPayment() {
               </div>
             </label>
           </div>
-          {isSplit && people.length > 0 && (
-            <SplitCalculator total={Number(amount) || 0} people={people} value={splits} onChange={setSplits} />
+          {isSplit && (
+            splitPeople.length === 0 ? (
+              selectedTrip ? (
+                <div className="text-center py-4">
+                  <p className="text-sm text-gray-500 mb-1">No members in this trip yet</p>
+                  <p className="text-xs text-gray-600">Add members to the trip to split with them</p>
+                </div>
+              ) : null
+            ) : (
+              <>
+                {selectedTrip && (
+                  <p className="text-xs text-cyan-500/80 flex items-center gap-1.5">
+                    <Plane size={10} /> Showing {splitPeople.length} member{splitPeople.length !== 1 ? "s" : ""} of {selectedTrip.name}
+                  </p>
+                )}
+                <SplitCalculator total={Number(amount) || 0} people={splitPeople} value={splits} onChange={setSplits} />
+              </>
+            )
           )}
         </GlassCard>
 

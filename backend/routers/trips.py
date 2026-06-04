@@ -28,6 +28,21 @@ def _build_member_out(m: models.TripMember, viewer_user_id: int, trip_owner_id: 
     )
 
 
+def _compute_my_spend(t: models.Trip, current_user_id: int) -> float:
+    """Net personal cost: what the user paid minus what they get back, plus what they owe others."""
+    my_person_ids = {m.person_id for m in t.members if m.linked_user_id == current_user_id}
+    total = 0.0
+    for payment in t.payments:
+        if payment.owner_id == current_user_id:
+            # User paid — their share = amount minus what others owe them
+            others_owe = sum(s.amount for s in payment.splits if s.person_id not in my_person_ids)
+            total += max(0.0, payment.amount - others_owe)
+        else:
+            # Others paid — user owes their split portion
+            total += sum(s.amount for s in payment.splits if s.person_id in my_person_ids)
+    return round(total, 2)
+
+
 def _build_trip_out(t: models.Trip, current_user_id: int) -> schemas.TripOut:
     is_owner = t.owner_id == current_user_id
 
@@ -57,6 +72,7 @@ def _build_trip_out(t: models.Trip, current_user_id: int) -> schemas.TripOut:
         owner_name=t.owner.display_name if t.owner else "",
         owner_id=t.owner_id or 0,
         my_invitation_status=my_invitation_status,
+        my_spend=_compute_my_spend(t, current_user_id),
     )
 
 
