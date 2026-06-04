@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { ArrowLeft, Check, CreditCard, IndianRupee } from "lucide-react";
+import { ArrowLeft, Check, CreditCard, IndianRupee, ShieldCheck, Tag, Pencil, X, Loader2 } from "lucide-react";
 import GlassCard from "@/components/ui/GlassCard";
 import Avatar from "@/components/ui/Avatar";
 import Button from "@/components/ui/Button";
@@ -9,6 +9,66 @@ import { peopleApi, paymentsApi } from "@/lib/api";
 import type { Person, Split } from "@/lib/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import toast from "react-hot-toast";
+
+function NicknameField({ person, onSaved }: { person: Person; onSaved: (p: Person) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(person.nickname ?? "");
+  const [saving, setSaving] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  async function save() {
+    setSaving(true);
+    try {
+      const updated = await peopleApi.setNickname(person.id, value.trim() || null);
+      onSaved(updated);
+      setValue(updated.nickname ?? "");
+      setEditing(false);
+    } catch { toast.error("Failed to save nickname"); }
+    finally { setSaving(false); }
+  }
+
+  return (
+    <div className="flex items-start gap-3">
+      <div className="w-8 h-8 rounded-lg bg-bg-hover flex items-center justify-center flex-shrink-0">
+        <Tag size={14} className="text-amber-400" />
+      </div>
+      <div className="flex-1">
+        <p className="text-xs text-gray-500">Your Nickname</p>
+        {editing ? (
+          <div className="flex items-center gap-1.5 mt-1">
+            <input
+              ref={inputRef}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEditing(false); }}
+              placeholder="Enter nickname…"
+              maxLength={40}
+              autoFocus
+              className="flex-1 bg-bg-card border border-purple-500/40 rounded-lg px-2.5 py-1 text-sm text-white outline-none"
+            />
+            {saving
+              ? <Loader2 size={14} className="text-gray-400 animate-spin" />
+              : <>
+                  <button onClick={save} className="text-emerald-400 hover:text-emerald-300"><Check size={14} /></button>
+                  <button onClick={() => setEditing(false)} className="text-gray-500 hover:text-gray-300"><X size={14} /></button>
+                </>
+            }
+          </div>
+        ) : (
+          <button
+            onClick={() => setEditing(true)}
+            className="flex items-center gap-1.5 group mt-0.5"
+          >
+            <span className={`text-sm font-medium ${person.nickname ? "text-white" : "text-gray-600 italic"}`}>
+              {person.nickname ?? "No nickname set"}
+            </span>
+            <Pencil size={11} className="text-gray-600 group-hover:text-purple-400 transition-colors" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function PersonDetail() {
   const { id } = useParams() as { id: string };
@@ -83,13 +143,40 @@ export default function PersonDetail() {
       {/* Person hero card */}
       <GlassCard gradient className="mb-6">
         <div className="flex items-center gap-4">
-          <Avatar name={person.name} color={person.avatar_color} size="xl" />
+          <div className="relative">
+            <Avatar name={person.name} color={person.avatar_color} size="xl" />
+            {person.is_canonical && (
+              <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-emerald-500 flex items-center justify-center ring-2 ring-bg-secondary">
+                <ShieldCheck size={13} className="text-white" />
+              </div>
+            )}
+          </div>
           <div className="flex-1">
-            <h2 className="text-2xl font-bold text-white">{person.name}</h2>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-2xl font-bold text-white">{person.name}</h2>
+              {person.is_canonical && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/25 text-emerald-400 text-[10px] font-semibold">
+                  <ShieldCheck size={9} /> PayTrack
+                </span>
+              )}
+            </div>
+            {person.is_canonical && (
+              <p className="text-xs text-gray-500 mt-0.5">Real name (synced from PayTrack profile)</p>
+            )}
+            {person.linked_user && (
+              <p className="text-xs text-gray-500 mt-0.5">@{person.linked_user.username}</p>
+            )}
             {person.phone && <p className="text-sm text-gray-400 mt-0.5">{person.phone}</p>}
             {person.email && <p className="text-sm text-gray-400">{person.email}</p>}
           </div>
         </div>
+
+        {/* Nickname field for canonical contacts */}
+        {person.is_canonical && (
+          <div className="mt-4 pt-4 border-t border-bg-border/50">
+            <NicknameField person={person} onSaved={setPerson} />
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-4 mt-6">
           <div className="bg-bg-primary/50 rounded-xl p-4 text-center">

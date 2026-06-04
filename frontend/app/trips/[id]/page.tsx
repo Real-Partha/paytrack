@@ -5,6 +5,7 @@ import {
   Plus, Trash2, CreditCard, Pencil, Check, X, Crown,
   Clock, UserCheck, UserX, Share2, ArrowRight,
   BarChart3, Receipt, Wallet, Shuffle, LogOut, Info, ChevronDown,
+  AtSign, Loader2, ShieldCheck,
 } from "lucide-react";
 import GlassCard from "@/components/ui/GlassCard";
 import Avatar from "@/components/ui/Avatar";
@@ -12,8 +13,8 @@ import Button from "@/components/ui/Button";
 import Modal from "@/components/ui/Modal";
 import Input from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Input";
-import { tripsApi, paymentsApi, peopleApi } from "@/lib/api";
-import type { Trip, Payment, Person, TripSettlements, MySpendBreakdown } from "@/lib/types";
+import { tripsApi, paymentsApi, usersApi } from "@/lib/api";
+import type { Trip, Payment, TripSettlements, MySpendBreakdown, LinkedUser } from "@/lib/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import toast from "react-hot-toast";
 import { useForm } from "react-hook-form";
@@ -82,14 +83,17 @@ export default function TripDetail() {
   const navigate = useNavigate();
   const [trip, setTrip] = useState<Trip | null>(null);
   const [payments, setPayments] = useState<Payment[]>([]);
-  const [allPeople, setAllPeople] = useState<Person[]>([]);
   const [settlements, setSettlements] = useState<TripSettlements | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>("overview");
   const [editOpen, setEditOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [addingMember, setAddingMember] = useState<number | null>(null);
+  const [addingMember, setAddingMember] = useState(false);
+  const [addMemberUsername, setAddMemberUsername] = useState("");
+  const [addMemberSearchState, setAddMemberSearchState] = useState<"idle" | "searching" | "found" | "notfound">("idle");
+  const [addMemberFoundUser, setAddMemberFoundUser] = useState<LinkedUser | null>(null);
+  const addMemberDebounce = useState<ReturnType<typeof setTimeout> | null>(null);
   const [togglingSimplify, setTogglingSimplify] = useState(false);
   const [calcExpanded, setCalcExpanded] = useState(false);
   const [spendBreakdownOpen, setSpendBreakdownOpen] = useState(false);
@@ -100,15 +104,13 @@ export default function TripDetail() {
 
   const load = async () => {
     const tripId = Number(id);
-    const [t, p, people, settle] = await Promise.all([
+    const [t, p, settle] = await Promise.all([
       tripsApi.get(tripId),
       paymentsApi.list({ trip_id: tripId, limit: 200 }),
-      peopleApi.list(),
       tripsApi.getSettlements(tripId).catch(() => null),
     ]);
     setTrip(t);
     setPayments(p);
-    setAllPeople(people);
     setSettlements(settle);
     setLoading(false);
   };
@@ -165,17 +167,46 @@ export default function TripDetail() {
     }
   }
 
-  async function addMember(personId: number) {
-    setAddingMember(personId);
+  function searchAddMemberUsername(val: string) {
+    setAddMemberUsername(val);
+    const clean = val.toLowerCase().replace(/^@/, "").trim();
+    if (!clean || clean.length < 3) {
+      setAddMemberSearchState("idle");
+      setAddMemberFoundUser(null);
+      return;
+    }
+    setAddMemberSearchState("searching");
+    setAddMemberFoundUser(null);
+    if (addMemberDebounce[0]) clearTimeout(addMemberDebounce[0]);
+    const t = setTimeout(async () => {
+      try {
+        const user = await usersApi.lookupByUsername(clean);
+        setAddMemberFoundUser(user);
+        setAddMemberSearchState("found");
+      } catch {
+        setAddMemberSearchState("notfound");
+        setAddMemberFoundUser(null);
+      }
+    }, 700);
+    addMemberDebounce[0] = t;
+  }
+
+  async function addMember() {
+    if (!addMemberFoundUser) return;
+    setAddingMember(true);
     try {
-      await tripsApi.addMember(Number(id), personId);
-      toast.success("Member added!");
+      await tripsApi.addMember(Number(id), addMemberFoundUser.username);
+      toast.success(`${addMemberFoundUser.display_name} added!`);
+      setMembersOpen(false);
+      setAddMemberUsername("");
+      setAddMemberSearchState("idle");
+      setAddMemberFoundUser(null);
       load();
     } catch (e: unknown) {
       const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
       toast.error(msg || "Failed to add member");
     } finally {
-      setAddingMember(null);
+      setAddingMember(false);
     }
   }
 
@@ -240,9 +271,6 @@ export default function TripDetail() {
   }
   const categoryBreakdown = Array.from(categoryMap.values()).sort((a, b) => b.total - a.total);
 
-  // Members not yet on the trip
-  const memberPersonIds = new Set(trip.members.map((m) => m.person_id));
-  const nonMembers = allPeople.filter((p) => !memberPersonIds.has(p.id));
 
   const tabs: { key: Tab; label: string; icon: React.ReactNode }[] = [
     { key: "overview", label: "Overview", icon: <BarChart3 size={14} /> },
@@ -774,43 +802,61 @@ export default function TripDetail() {
         </div>
       </Modal>
 
-      {/* Add Members Modal */}
-      <Modal open={membersOpen} onClose={() => setMembersOpen(false)} title="Add Members">
-        <div className="p-6 space-y-3">
-          {nonMembers.length === 0 ? (
-            <p className="text-sm text-gray-400 text-center py-4">
-              {allPeople.length === 0
-                ? "No people added yet. Go to People to add some."
-                : "All your people are already members of this trip!"}
-            </p>
-          ) : (
-            nonMembers.map((person) => (
-              <div key={person.id} className="flex items-center gap-3 p-3 rounded-xl bg-bg-hover border border-bg-border">
-                <Avatar name={person.name} color={person.avatar_color} size="sm" />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-white truncate">{person.name}</p>
-                  {person.phone && <p className="text-xs text-gray-500">{person.phone}</p>}
-                  {person.linked_user_id && (
-                    <p className="text-[10px] text-cyan-400 mt-0.5 flex items-center gap-1">
-                      <UserCheck size={9} /> PayTrack user
-                    </p>
-                  )}
+      {/* Add Members Modal — username search */}
+      <Modal open={membersOpen} onClose={() => { setMembersOpen(false); setAddMemberUsername(""); setAddMemberSearchState("idle"); setAddMemberFoundUser(null); }} title="Add Member">
+        <div className="p-6 space-y-4">
+          <p className="text-sm text-gray-300">
+            Enter the <span className="text-purple-400 font-medium">@username</span> of the PayTrack user to add.
+          </p>
+          <div className="relative">
+            <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500"><AtSign size={15} /></span>
+            <input
+              autoFocus
+              value={addMemberUsername}
+              onChange={(e) => searchAddMemberUsername(e.target.value)}
+              placeholder="username"
+              maxLength={30}
+              className={`w-full bg-bg-hover border rounded-xl pl-10 pr-10 py-3 text-white text-sm placeholder:text-gray-600 outline-none transition-colors ${
+                addMemberSearchState === "found" ? "border-emerald-500/50" : addMemberSearchState === "notfound" ? "border-red-500/30" : "border-bg-border focus:border-purple-500/50"
+              }`}
+            />
+            <div className="absolute right-3 top-1/2 -translate-y-1/2">
+              {addMemberSearchState === "searching" && <Loader2 size={15} className="text-gray-400 animate-spin" />}
+              {addMemberSearchState === "found" && <Check size={15} className="text-emerald-400" />}
+              {addMemberSearchState === "notfound" && <X size={15} className="text-red-400" />}
+            </div>
+          </div>
+          {addMemberSearchState === "notfound" && <p className="text-xs text-red-400">No PayTrack user found with that username.</p>}
+          {addMemberFoundUser && addMemberSearchState === "found" && (
+            <div className="bg-bg-card border border-emerald-500/20 rounded-2xl p-4 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white ring-2 ring-emerald-500/30"
+                  style={{ backgroundColor: addMemberFoundUser.avatar_color }}>
+                  {addMemberFoundUser.display_name.slice(0, 2).toUpperCase()}
                 </div>
-                <button
-                  onClick={() => addMember(person.id)}
-                  disabled={addingMember === person.id}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-medium transition-all disabled:opacity-50"
-                >
-                  {addingMember === person.id ? (
-                    <div className="w-3 h-3 border border-current border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <><Check size={11} /> Add</>
-                  )}
-                </button>
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <p className="font-semibold text-white">{addMemberFoundUser.display_name}</p>
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/25 text-emerald-400 text-[9px] font-semibold">
+                      <ShieldCheck size={8} /> PayTrack
+                    </span>
+                  </div>
+                  <p className="text-sm text-gray-400">@{addMemberFoundUser.username}</p>
+                </div>
               </div>
-            ))
+              <button
+                onClick={addMember}
+                disabled={addingMember}
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white text-sm font-semibold transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                {addingMember ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+                {addingMember ? "Adding…" : "Add to Trip"}
+              </button>
+            </div>
           )}
-          <Button variant="secondary" className="w-full mt-2" onClick={() => setMembersOpen(false)}>Done</Button>
+          <Button variant="secondary" className="w-full" onClick={() => { setMembersOpen(false); setAddMemberUsername(""); setAddMemberSearchState("idle"); setAddMemberFoundUser(null); }}>
+            Cancel
+          </Button>
         </div>
       </Modal>
     </div>

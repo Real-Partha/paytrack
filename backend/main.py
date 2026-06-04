@@ -37,6 +37,12 @@ def _migrate():
                 conn.execute(text("ALTER TABLE people ADD COLUMN owner_id INTEGER"))
             if "linked_user_id" not in _cols("people"):
                 conn.execute(text("ALTER TABLE people ADD COLUMN linked_user_id INTEGER"))
+            if "is_canonical" not in _cols("people"):
+                conn.execute(text("ALTER TABLE people ADD COLUMN is_canonical BOOLEAN NOT NULL DEFAULT 0"))
+            if "canonical_for_user_id" not in _cols("people"):
+                conn.execute(text("ALTER TABLE people ADD COLUMN canonical_for_user_id INTEGER REFERENCES users(id)"))
+            if "show_nickname" not in _cols("users"):
+                conn.execute(text("ALTER TABLE users ADD COLUMN show_nickname BOOLEAN NOT NULL DEFAULT 0"))
             if "owner_id" not in _cols("payment_methods"):
                 conn.execute(text("ALTER TABLE payment_methods ADD COLUMN owner_id INTEGER"))
             if "owner_id" not in _cols("categories"):
@@ -64,6 +70,9 @@ def _migrate():
             conn.execute(text("ALTER TABLE payments ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
             conn.execute(text("ALTER TABLE people ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
             conn.execute(text("ALTER TABLE people ADD COLUMN IF NOT EXISTS linked_user_id INTEGER REFERENCES users(id)"))
+            conn.execute(text("ALTER TABLE people ADD COLUMN IF NOT EXISTS is_canonical BOOLEAN NOT NULL DEFAULT FALSE"))
+            conn.execute(text("ALTER TABLE people ADD COLUMN IF NOT EXISTS canonical_for_user_id INTEGER REFERENCES users(id)"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS show_nickname BOOLEAN NOT NULL DEFAULT FALSE"))
             conn.execute(text("ALTER TABLE payment_methods ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
             conn.execute(text("ALTER TABLE categories ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
             conn.execute(text("ALTER TABLE trips ADD COLUMN IF NOT EXISTS owner_id INTEGER REFERENCES users(id)"))
@@ -77,6 +86,105 @@ def _migrate():
 
 
 _migrate()
+
+
+def _reconcile_canonical_persons():
+    """
+    One-time (idempotent) data migration:
+    1. Create a canonical Person for every registered User (if missing).
+    2. Merge any local Person entries already linked_user_id → canonical; re-point splits & trip_members.
+    3. Ensure TripMember.person_id points to canonical Person for its linked_user_id.
+    4. Remove TripMembers with no linked_user_id (non-PayTrack members).
+    """
+    from database import SessionLocal
+    from sqlalchemy import text as _t
+    db = SessionLocal()
+    try:
+        users = db.query(models.User).all()
+        canonical_map: dict[int, models.Person] = {}  # user_id → canonical Person
+
+        # Step 1 — create canonical Persons
+        for user in users:
+            existing = db.query(models.Person).filter(
+                models.Person.canonical_for_user_id == user.id
+            ).first()
+            if not existing:
+                p = models.Person(
+                    owner_id=None,
+                    name=user.display_name,
+                    avatar_color=user.avatar_color,
+                    is_canonical=True,
+                    canonical_for_user_id=user.id,
+                )
+                db.add(p)
+                db.flush()
+                canonical_map[user.id] = p
+            else:
+                # Keep name in sync
+                if existing.name != user.display_name:
+                    existing.name = user.display_name
+                if existing.avatar_color != user.avatar_color:
+                    existing.avatar_color = user.avatar_color
+                existing.is_canonical = True
+                canonical_map[user.id] = existing
+        db.flush()
+
+        # Step 2 — merge linked local Persons into canonical
+        linked_persons = db.query(models.Person).filter(
+            models.Person.linked_user_id.isnot(None),
+            models.Person.is_canonical == False,
+        ).all()
+        for old_person in linked_persons:
+            canonical = canonical_map.get(old_person.linked_user_id)
+            if not canonical or canonical.id == old_person.id:
+                continue
+            # Re-point splits
+            db.query(models.PaymentSplit).filter(
+                models.PaymentSplit.person_id == old_person.id
+            ).update({"person_id": canonical.id}, synchronize_session=False)
+            # Re-point trip_members
+            db.query(models.TripMember).filter(
+                models.TripMember.person_id == old_person.id
+            ).update({"person_id": canonical.id}, synchronize_session=False)
+            # Create UserContact so they stay in owner's people list
+            if old_person.owner_id:
+                exists = db.query(models.UserContact).filter(
+                    models.UserContact.owner_user_id == old_person.owner_id,
+                    models.UserContact.canonical_person_id == canonical.id,
+                ).first()
+                if not exists:
+                    db.add(models.UserContact(
+                        owner_user_id=old_person.owner_id,
+                        canonical_person_id=canonical.id,
+                    ))
+            db.flush()
+            db.delete(old_person)
+        db.flush()
+
+        # Step 3 — fix any TripMember.person_id still pointing to wrong Person
+        trip_members = db.query(models.TripMember).filter(
+            models.TripMember.linked_user_id.isnot(None)
+        ).all()
+        for m in trip_members:
+            canonical = canonical_map.get(m.linked_user_id)
+            if canonical and m.person_id != canonical.id:
+                m.person_id = canonical.id
+
+        # Step 4 — remove non-PayTrack trip members
+        db.query(models.TripMember).filter(
+            models.TripMember.linked_user_id.is_(None)
+        ).delete(synchronize_session=False)
+
+        db.commit()
+        print("[reconcile] Canonical persons reconciled OK.")
+    except Exception as exc:
+        db.rollback()
+        print(f"[reconcile] WARNING: reconciliation failed — {exc}")
+    finally:
+        db.close()
+
+
+_reconcile_canonical_persons()
 
 app = FastAPI(title="Payment Assistant API", version="1.0.0")
 

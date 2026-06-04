@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text, LargeBinary
+from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text, LargeBinary, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from database import Base
@@ -17,6 +17,8 @@ class User(Base):
     avatar_color = Column(String, default="#7c3aed")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
+    show_nickname = Column(Boolean, nullable=False, default=False)
+
     payments = relationship("Payment", back_populates="owner")
     people = relationship("Person", foreign_keys="Person.owner_id", back_populates="owner")
     payment_methods = relationship("PaymentMethod", back_populates="owner")
@@ -34,12 +36,40 @@ class Person(Base):
     avatar_color = Column(String, default="#7c3aed")
     notes = Column(Text, nullable=True)
     linked_user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    # Canonical persons represent PayTrack users (owner_id=NULL, is_canonical=True)
+    is_canonical = Column(Boolean, nullable=False, default=False)
+    canonical_for_user_id = Column(Integer, ForeignKey("users.id"), nullable=True, unique=True, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     owner = relationship("User", foreign_keys=[owner_id], back_populates="people")
     linked_user = relationship("User", foreign_keys=[linked_user_id])
+    canonical_user = relationship("User", foreign_keys=[canonical_for_user_id])
     splits = relationship("PaymentSplit", back_populates="person")
     trip_memberships = relationship("TripMember", back_populates="person")
+    nicknames = relationship("PersonNickname", back_populates="person", cascade="all, delete-orphan")
+
+
+class PersonNickname(Base):
+    __tablename__ = "person_nicknames"
+    id = Column(Integer, primary_key=True, index=True)
+    viewer_user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    person_id = Column(Integer, ForeignKey("people.id"), nullable=False, index=True)
+    nickname = Column(String, nullable=False)
+    __table_args__ = (UniqueConstraint("viewer_user_id", "person_id", name="uq_nickname_viewer_person"),)
+
+    viewer = relationship("User", foreign_keys=[viewer_user_id])
+    person = relationship("Person", back_populates="nicknames")
+
+
+class UserContact(Base):
+    __tablename__ = "user_contacts"
+    id = Column(Integer, primary_key=True, index=True)
+    owner_user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    canonical_person_id = Column(Integer, ForeignKey("people.id"), nullable=False, index=True)
+    __table_args__ = (UniqueConstraint("owner_user_id", "canonical_person_id", name="uq_contact_owner_person"),)
+
+    owner = relationship("User", foreign_keys=[owner_user_id])
+    person = relationship("Person", foreign_keys=[canonical_person_id])
 
 
 class PaymentMethod(Base):

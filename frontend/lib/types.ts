@@ -17,6 +17,9 @@ export interface Person {
   created_at: string;
   linked_user_id?: number | null;
   linked_user?: LinkedUser | null;
+  is_canonical: boolean;
+  canonical_for_user_id?: number | null;
+  nickname?: string | null;
 }
 
 export interface PaymentMethod {

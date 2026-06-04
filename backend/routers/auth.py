@@ -42,6 +42,24 @@ def _unique_username(base: str, db: Session) -> str:
     return candidate
 
 
+def _get_or_create_canonical_person(user: models.User, db: Session) -> models.Person:
+    """Ensure a canonical (globally shared) Person entry exists for this PayTrack user."""
+    canonical = db.query(models.Person).filter(
+        models.Person.canonical_for_user_id == user.id
+    ).first()
+    if not canonical:
+        canonical = models.Person(
+            owner_id=None,
+            name=user.display_name,
+            avatar_color=user.avatar_color,
+            is_canonical=True,
+            canonical_for_user_id=user.id,
+        )
+        db.add(canonical)
+        db.flush()
+    return canonical
+
+
 def _backfill_orphaned_data(user_id: int, db: Session) -> None:
     other_user = db.query(models.User).filter(models.User.id != user_id).first()
     if other_user:
@@ -265,6 +283,7 @@ def verify_signup_otp(body: schemas.OtpSignupRequest, db: Session = Depends(get_
     )
     db.add(user)
     db.flush()
+    _get_or_create_canonical_person(user, db)
     db.commit()
     db.refresh(user)
     _backfill_orphaned_data(user.id, db)
@@ -296,6 +315,7 @@ def google_auth(body: schemas.GoogleAuthRequest, db: Session = Depends(get_db)):
     avatar_url = info.get("picture")
 
     user = db.query(models.User).filter(models.User.google_id == google_id).first()
+    is_new = False
     if not user:
         user = db.query(models.User).filter(models.User.email == email).first()
         if user:
@@ -313,7 +333,10 @@ def google_auth(body: schemas.GoogleAuthRequest, db: Session = Depends(get_db)):
             )
             db.add(user)
             db.flush()
+            is_new = True
 
+    if is_new:
+        _get_or_create_canonical_person(user, db)
     db.commit()
     db.refresh(user)
     _backfill_orphaned_data(user.id, db)
@@ -355,6 +378,17 @@ def update_profile(
         current_user.display_name = dn
     if body.avatar_color is not None:
         current_user.avatar_color = body.avatar_color
+    if body.show_nickname is not None:
+        current_user.show_nickname = body.show_nickname
+
+    # Sync canonical Person with updated display_name / avatar_color
+    canonical = db.query(models.Person).filter(
+        models.Person.canonical_for_user_id == current_user.id
+    ).first()
+    if canonical:
+        canonical.name = current_user.display_name
+        canonical.avatar_color = current_user.avatar_color
+
     db.commit()
     db.refresh(current_user)
     return schemas.UserOut.model_validate(current_user)

@@ -37,6 +37,7 @@ class UserOut(BaseModel):
     display_name: str
     avatar_url: Optional[str] = None
     avatar_color: str
+    show_nickname: bool = False
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -62,6 +63,7 @@ class UpdateProfileRequest(BaseModel):
     display_name: Optional[str] = None
     username: Optional[str] = None
     avatar_color: Optional[str] = None
+    show_nickname: Optional[bool] = None
 
 
 class UsernameCheckOut(BaseModel):
@@ -82,10 +84,6 @@ class PersonCreate(PersonBase):
     pass
 
 
-class LinkPersonRequest(BaseModel):
-    username: str
-
-
 class PersonUpdate(BaseModel):
     name: Optional[str] = None
     phone: Optional[str] = None
@@ -100,8 +98,19 @@ class PersonOut(PersonBase):
     total_owed: Optional[float] = 0.0
     linked_user_id: Optional[int] = None
     linked_user: Optional[UserPublicOut] = None
+    is_canonical: bool = False
+    canonical_for_user_id: Optional[int] = None
+    nickname: Optional[str] = None
 
     model_config = {"from_attributes": True}
+
+
+class AddContactRequest(BaseModel):
+    username: str
+
+
+class NicknameRequest(BaseModel):
+    nickname: Optional[str] = None
 
 
 # ── PaymentMethod ────────────────────────────────────────────────────────────
@@ -255,7 +264,7 @@ class TripMemberOut(BaseModel):
 
 
 class TripMemberAdd(BaseModel):
-    person_id: int
+    username: str
 
 
 class TripCreate(BaseModel):
@@ -264,7 +273,7 @@ class TripCreate(BaseModel):
     description: Optional[str] = None
     start_date: Optional[datetime] = None
     end_date: Optional[datetime] = None
-    member_ids: Optional[List[int]] = []
+    member_usernames: Optional[List[str]] = []
 
 
 class TripUpdate(BaseModel):

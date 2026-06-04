@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { Camera, Check, X, Loader2, User, AtSign, Palette, ShieldCheck } from "lucide-react";
+import { Camera, Check, X, Loader2, User, AtSign, Palette, ShieldCheck, Tag } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
 import { authApi } from "@/lib/api";
@@ -315,6 +315,39 @@ export default function ProfilePage() {
               )}
             </button>
           ))}
+        </div>
+      </div>
+
+      {/* Show Nicknames Toggle */}
+      <div className="bg-bg-secondary border border-bg-border rounded-2xl p-6 mb-6">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-7 h-7 rounded-lg bg-amber-500/20 flex items-center justify-center">
+              <Tag size={14} className="text-amber-400" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-white">Show Nicknames</h2>
+              <p className="text-xs text-gray-500 mt-0.5">Display your personal nicknames instead of real names</p>
+            </div>
+          </div>
+          <button
+            onClick={async () => {
+              const updated = await authApi.updateProfile({ show_nickname: !user.show_nickname });
+              updateUser(updated);
+              toast.success(updated.show_nickname ? "Nicknames enabled" : "Nicknames disabled");
+            }}
+            className={cn(
+              "relative w-11 h-6 rounded-full transition-colors duration-200 focus:outline-none",
+              user.show_nickname ? "bg-amber-500" : "bg-bg-hover border border-bg-border"
+            )}
+          >
+            <span
+              className={cn(
+                "absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200",
+                user.show_nickname ? "translate-x-5" : "translate-x-0"
+              )}
+            />
+          </button>
         </div>
       </div>
 

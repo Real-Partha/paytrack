@@ -13,6 +13,7 @@ export interface AuthUser {
   display_name: string;
   avatar_url: string | null;
   avatar_color: string;
+  show_nickname: boolean;
 }
 
 interface AuthContextValue {

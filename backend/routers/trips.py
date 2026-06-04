@@ -11,17 +11,30 @@ from dependencies import get_current_user
 router = APIRouter(prefix="/api/trips", tags=["trips"])
 
 
-def _build_member_out(m: models.TripMember, viewer_user_id: int, trip_owner_id: int) -> schemas.TripMemberOut:
+def _build_member_out(
+    m: models.TripMember, viewer_user_id: int, trip_owner_id: int, db: Session = None
+) -> schemas.TripMemberOut:
     added_by_name = None
-    # Show "added by X" for non-PayTrack members when the viewer isn't the one who added them
-    if m.invitation_status == "none" and m.added_by_user:
-        if m.added_by_user_id != viewer_user_id:
-            added_by_name = m.added_by_user.display_name
+    if m.added_by_user and m.added_by_user_id != viewer_user_id:
+        added_by_name = m.added_by_user.display_name
+
+    # Resolve display name: use viewer's nickname if show_nickname is on
+    person_name = m.person.name if m.person else "Unknown"
+    if db and m.person_id:
+        viewer = db.query(models.User).filter(models.User.id == viewer_user_id).first()
+        if viewer and viewer.show_nickname:
+            nn = db.query(models.PersonNickname).filter(
+                models.PersonNickname.person_id == m.person_id,
+                models.PersonNickname.viewer_user_id == viewer_user_id,
+            ).first()
+            if nn:
+                person_name = nn.nickname
+
     return schemas.TripMemberOut(
         id=m.id,
         person_id=m.person_id,
-        person_name=m.person.name,
-        person_avatar_color=m.person.avatar_color,
+        person_name=person_name,
+        person_avatar_color=m.person.avatar_color if m.person else "#7c3aed",
         added_by_user_name=added_by_name,
         linked_user_id=m.linked_user_id,
         invitation_status=m.invitation_status,
@@ -76,7 +89,7 @@ def _build_trip_out(t: models.Trip, current_user_id: int, db: Session) -> schema
                 break
 
     total = sum(p.amount for p in t.payments)
-    members = [_build_member_out(m, current_user_id, t.owner_id or 0) for m in t.members]
+    members = [_build_member_out(m, current_user_id, t.owner_id or 0, db) for m in t.members]
 
     return schemas.TripOut(
         id=t.id,
@@ -125,24 +138,36 @@ def _get_owned_trip(trip_id: int, current_user: models.User, db: Session) -> mod
     return t
 
 
-def _make_member(trip_id: int, person: models.Person, added_by_user_id: int, db: Session) -> models.TripMember:
-    invitation_status = "none"
-    linked_user_id = None
-    invited_at = None
-    if person.linked_user_id:
-        linked_user_id = person.linked_user_id
-        invitation_status = "pending"
-        invited_at = datetime.utcnow()
+def _make_member(trip_id: int, person: models.Person, linked_user_id: int, added_by_user_id: int, db: Session) -> models.TripMember:
+    """Create a TripMember for a PayTrack user (linked_user_id required)."""
     member = models.TripMember(
         trip_id=trip_id,
         person_id=person.id,
         added_by_user_id=added_by_user_id,
         linked_user_id=linked_user_id,
-        invitation_status=invitation_status,
-        invited_at=invited_at,
+        invitation_status="pending",
+        invited_at=datetime.utcnow(),
     )
     db.add(member)
     return member
+
+
+def _get_or_create_canonical(user: models.User, db: Session) -> models.Person:
+    """Find or create the canonical Person for a PayTrack user."""
+    canonical = db.query(models.Person).filter(
+        models.Person.canonical_for_user_id == user.id
+    ).first()
+    if not canonical:
+        canonical = models.Person(
+            owner_id=None,
+            name=user.display_name,
+            avatar_color=user.avatar_color,
+            is_canonical=True,
+            canonical_for_user_id=user.id,
+        )
+        db.add(canonical)
+        db.flush()
+    return canonical
 
 
 # ── Invitations (must be declared before /{trip_id} to avoid route shadowing) ─
@@ -238,16 +263,16 @@ def create_trip(
     db.flush()
 
     seen: set = set()
-    for person_id in (body.member_ids or []):
-        if person_id in seen:
+    for username in (body.member_usernames or []):
+        username = username.lower().strip().lstrip("@")
+        if not username or username in seen:
             continue
-        seen.add(person_id)
-        person = db.query(models.Person).filter(
-            models.Person.id == person_id,
-            models.Person.owner_id == current_user.id,
-        ).first()
-        if person:
-            _make_member(trip.id, person, current_user.id, db)
+        seen.add(username)
+        target_user = db.query(models.User).filter(models.User.username == username).first()
+        if not target_user or target_user.id == current_user.id:
+            continue
+        canonical = _get_or_create_canonical(target_user, db)
+        _make_member(trip.id, canonical, target_user.id, current_user.id, db)
 
     db.commit()
     db.refresh(trip)
@@ -470,19 +495,24 @@ def add_member(
     current_user: models.User = Depends(get_current_user),
 ):
     t = _get_owned_trip(trip_id, current_user, db)
-    person = db.query(models.Person).filter(models.Person.id == body.person_id).first()
-    if not person or person.owner_id != current_user.id:
-        raise HTTPException(404, "Person not found")
+    username = body.username.lower().strip().lstrip("@")
+    target_user = db.query(models.User).filter(models.User.username == username).first()
+    if not target_user:
+        raise HTTPException(404, f"No PayTrack user found with username @{username}")
+    if target_user.id == current_user.id:
+        raise HTTPException(400, "You cannot add yourself as a member")
+    # Check already a member
     existing = db.query(models.TripMember).filter(
         models.TripMember.trip_id == trip_id,
-        models.TripMember.person_id == body.person_id,
+        models.TripMember.linked_user_id == target_user.id,
     ).first()
     if existing:
-        raise HTTPException(400, "Already a member")
-    member = _make_member(trip_id, person, current_user.id, db)
+        raise HTTPException(400, "This user is already a member of the trip")
+    canonical = _get_or_create_canonical(target_user, db)
+    member = _make_member(trip_id, canonical, target_user.id, current_user.id, db)
     db.commit()
     db.refresh(member)
-    return _build_member_out(member, current_user.id, t.owner_id or 0)
+    return _build_member_out(member, current_user.id, t.owner_id or 0, db)
 
 
 @router.delete("/{trip_id}/members/{person_id}", status_code=204)

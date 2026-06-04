@@ -1,12 +1,20 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from typing import List
+from typing import List, Optional
 from database import get_db
 import models, schemas
 from dependencies import get_current_user
 
 router = APIRouter(prefix="/api/people", tags=["people"])
+
+
+def _viewer_nickname(person_id: int, viewer_user_id: int, db: Session) -> Optional[str]:
+    nn = db.query(models.PersonNickname).filter(
+        models.PersonNickname.person_id == person_id,
+        models.PersonNickname.viewer_user_id == viewer_user_id,
+    ).first()
+    return nn.nickname if nn else None
 
 
 def _person_out(person: models.Person, current_user: models.User, db: Session) -> schemas.PersonOut:
@@ -23,10 +31,47 @@ def _person_out(person: models.Person, current_user: models.User, db: Session) -
     )
     data = schemas.PersonOut.model_validate(person)
     data.total_owed = total_owed
-    if person.linked_user:
+    data.is_canonical = person.is_canonical
+    data.canonical_for_user_id = person.canonical_for_user_id
+    data.nickname = _viewer_nickname(person.id, current_user.id, db)
+    if person.canonical_user:
+        data.linked_user = schemas.UserPublicOut.model_validate(person.canonical_user)
+        data.linked_user_id = person.canonical_for_user_id
+    elif person.linked_user:
         data.linked_user = schemas.UserPublicOut.model_validate(person.linked_user)
         data.linked_user_id = person.linked_user_id
     return data
+
+
+def _get_accessible_person(person_id: int, current_user: models.User, db: Session) -> models.Person:
+    """Return person if it's the user's local contact OR a canonical person in their contacts."""
+    person = db.query(models.Person).filter(models.Person.id == person_id).first()
+    if not person:
+        raise HTTPException(404, "Person not found")
+    # Own local contact
+    if person.owner_id == current_user.id:
+        return person
+    # Canonical person that the user has added to contacts
+    if person.is_canonical:
+        contact = db.query(models.UserContact).filter(
+            models.UserContact.owner_user_id == current_user.id,
+            models.UserContact.canonical_person_id == person.id,
+        ).first()
+        if contact:
+            return person
+    raise HTTPException(404, "Person not found")
+
+
+def _get_owned_person(person_id: int, current_user: models.User, db: Session) -> models.Person:
+    """Local non-canonical contact owned by current user — for edit/delete."""
+    person = db.query(models.Person).filter(
+        models.Person.id == person_id,
+        models.Person.owner_id == current_user.id,
+        models.Person.is_canonical == False,
+    ).first()
+    if not person:
+        raise HTTPException(404, "Person not found")
+    return person
 
 
 @router.get("", response_model=List[schemas.PersonOut])
@@ -34,13 +79,48 @@ def list_people(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    people = (
+    # Local (non-canonical) contacts owned by this user
+    local = (
         db.query(models.Person)
-        .filter(models.Person.owner_id == current_user.id)
-        .order_by(models.Person.name)
+        .filter(models.Person.owner_id == current_user.id, models.Person.is_canonical == False)
         .all()
     )
-    return [_person_out(p, current_user, db) for p in people]
+    # Canonical PayTrack contacts added via UserContact
+    contact_canonical = (
+        db.query(models.Person)
+        .join(models.UserContact, models.UserContact.canonical_person_id == models.Person.id)
+        .filter(models.UserContact.owner_user_id == current_user.id)
+        .all()
+    )
+    # Also include canonical persons of all trip members in trips where user is owner or accepted member
+    # (needed so payment split picker shows all trip members even if not explicitly in contacts)
+    owned_trip_ids = [r[0] for r in db.query(models.Trip.id).filter(models.Trip.owner_id == current_user.id).all()]
+    accepted_trip_ids = [r[0] for r in db.query(models.TripMember.trip_id).filter(
+        models.TripMember.linked_user_id == current_user.id,
+        models.TripMember.invitation_status == "accepted",
+    ).all()]
+    all_trip_ids = list(set(owned_trip_ids + accepted_trip_ids))
+    trip_member_persons: list[models.Person] = []
+    if all_trip_ids:
+        trip_member_person_ids = [r[0] for r in db.query(models.TripMember.person_id).filter(
+            models.TripMember.trip_id.in_(all_trip_ids),
+        ).distinct().all()]
+        if trip_member_person_ids:
+            trip_member_persons = db.query(models.Person).filter(
+                models.Person.id.in_(trip_member_person_ids),
+                models.Person.is_canonical == True,
+            ).all()
+
+    # Deduplicate by person id
+    seen_ids: set[int] = set()
+    all_people: list[models.Person] = []
+    for p in local + contact_canonical + trip_member_persons:
+        if p.id not in seen_ids:
+            seen_ids.add(p.id)
+            all_people.append(p)
+
+    all_people.sort(key=lambda p: p.name.lower())
+    return [_person_out(p, current_user, db) for p in all_people]
 
 
 @router.post("", response_model=schemas.PersonOut, status_code=201)
@@ -49,21 +129,12 @@ def create_person(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    person = models.Person(owner_id=current_user.id, **body.model_dump())
+    """Create a local (non-PayTrack) contact."""
+    person = models.Person(owner_id=current_user.id, is_canonical=False, **body.model_dump())
     db.add(person)
     db.commit()
     db.refresh(person)
     return _person_out(person, current_user, db)
-
-
-def _get_owned_person(person_id: int, current_user: models.User, db: Session) -> models.Person:
-    person = db.query(models.Person).filter(
-        models.Person.id == person_id,
-        models.Person.owner_id == current_user.id,
-    ).first()
-    if not person:
-        raise HTTPException(404, "Person not found")
-    return person
 
 
 @router.get("/{person_id}", response_model=schemas.PersonOut)
@@ -72,7 +143,7 @@ def get_person(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    person = _get_owned_person(person_id, current_user, db)
+    person = _get_accessible_person(person_id, current_user, db)
     return _person_out(person, current_user, db)
 
 
@@ -83,6 +154,7 @@ def update_person(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    """Update a local contact. Canonical persons cannot have name/avatar edited here."""
     person = _get_owned_person(person_id, current_user, db)
     for k, v in body.model_dump(exclude_none=True).items():
         setattr(person, k, v)
@@ -97,43 +169,109 @@ def delete_person(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    """Delete a local contact."""
     person = _get_owned_person(person_id, current_user, db)
     db.delete(person)
     db.commit()
 
 
-@router.post("/{person_id}/link", response_model=schemas.PersonOut)
-def link_person(
-    person_id: int,
-    body: schemas.LinkPersonRequest,
+# ── PayTrack Contacts (canonical persons) ─────────────────────────────────────
+
+@router.post("/contacts", response_model=schemas.PersonOut, status_code=201)
+def add_contact(
+    body: schemas.AddContactRequest,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    person = _get_owned_person(person_id, current_user, db)
-    username = body.username.lower().strip()
-    linked = db.query(models.User).filter(models.User.username == username).first()
-    if not linked:
-        raise HTTPException(404, f"No user found with username @{username}")
-    if linked.id == current_user.id:
-        raise HTTPException(400, "You cannot link yourself")
-    person.linked_user_id = linked.id
+    """Add a PayTrack user to your contacts by @username."""
+    username = body.username.lower().strip().lstrip("@")
+    target_user = db.query(models.User).filter(models.User.username == username).first()
+    if not target_user:
+        raise HTTPException(404, f"No PayTrack user found with username @{username}")
+    if target_user.id == current_user.id:
+        raise HTTPException(400, "You cannot add yourself as a contact")
+
+    # Get or create canonical Person for that user
+    canonical = db.query(models.Person).filter(
+        models.Person.canonical_for_user_id == target_user.id
+    ).first()
+    if not canonical:
+        canonical = models.Person(
+            owner_id=None,
+            name=target_user.display_name,
+            avatar_color=target_user.avatar_color,
+            is_canonical=True,
+            canonical_for_user_id=target_user.id,
+        )
+        db.add(canonical)
+        db.flush()
+
+    # Create UserContact if not already added
+    existing = db.query(models.UserContact).filter(
+        models.UserContact.owner_user_id == current_user.id,
+        models.UserContact.canonical_person_id == canonical.id,
+    ).first()
+    if not existing:
+        db.add(models.UserContact(
+            owner_user_id=current_user.id,
+            canonical_person_id=canonical.id,
+        ))
+
+    db.commit()
+    db.refresh(canonical)
+    return _person_out(canonical, current_user, db)
+
+
+@router.delete("/contacts/{canonical_person_id}", status_code=204)
+def remove_contact(
+    canonical_person_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Remove a PayTrack user from your contacts (does not delete the Person)."""
+    contact = db.query(models.UserContact).filter(
+        models.UserContact.owner_user_id == current_user.id,
+        models.UserContact.canonical_person_id == canonical_person_id,
+    ).first()
+    if not contact:
+        raise HTTPException(404, "Contact not found")
+    db.delete(contact)
+    db.commit()
+
+
+# ── Nickname ──────────────────────────────────────────────────────────────────
+
+@router.put("/{person_id}/nickname", response_model=schemas.PersonOut)
+def set_nickname(
+    person_id: int,
+    body: schemas.NicknameRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Set or clear the viewer's personal nickname for a person."""
+    person = _get_accessible_person(person_id, current_user, db)
+    existing = db.query(models.PersonNickname).filter(
+        models.PersonNickname.person_id == person.id,
+        models.PersonNickname.viewer_user_id == current_user.id,
+    ).first()
+    if body.nickname:
+        if existing:
+            existing.nickname = body.nickname
+        else:
+            db.add(models.PersonNickname(
+                viewer_user_id=current_user.id,
+                person_id=person.id,
+                nickname=body.nickname,
+            ))
+    else:
+        if existing:
+            db.delete(existing)
     db.commit()
     db.refresh(person)
     return _person_out(person, current_user, db)
 
 
-@router.delete("/{person_id}/link", response_model=schemas.PersonOut)
-def unlink_person(
-    person_id: int,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
-):
-    person = _get_owned_person(person_id, current_user, db)
-    person.linked_user_id = None
-    db.commit()
-    db.refresh(person)
-    return _person_out(person, current_user, db)
-
+# ── Splits ────────────────────────────────────────────────────────────────────
 
 @router.get("/{person_id}/splits", response_model=List[schemas.SplitOut])
 def get_person_splits(
@@ -142,7 +280,7 @@ def get_person_splits(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    _get_owned_person(person_id, current_user, db)
+    _get_accessible_person(person_id, current_user, db)
     q = (
         db.query(models.PaymentSplit)
         .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)

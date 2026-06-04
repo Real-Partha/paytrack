@@ -1,15 +1,13 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
-import { ArrowLeft, Plane, MapPin, Users, X, Check } from "lucide-react";
+import { ArrowLeft, Plane, MapPin, ShieldCheck } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Input";
 import GlassCard from "@/components/ui/GlassCard";
-import Avatar from "@/components/ui/Avatar";
-import { tripsApi, peopleApi } from "@/lib/api";
-import type { Person } from "@/lib/types";
+import { tripsApi } from "@/lib/api";
 
 interface FormData {
   name: string;
@@ -21,21 +19,9 @@ interface FormData {
 
 export default function NewTrip() {
   const navigate = useNavigate();
-  const [people, setPeople] = useState<Person[]>([]);
-  const [selectedMembers, setSelectedMembers] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
 
   const { register, handleSubmit, formState: { errors } } = useForm<FormData>();
-
-  useEffect(() => {
-    peopleApi.list().then(setPeople);
-  }, []);
-
-  function toggleMember(id: number) {
-    setSelectedMembers((prev) =>
-      prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id]
-    );
-  }
 
   async function onSubmit(data: FormData) {
     setSaving(true);
@@ -46,7 +32,7 @@ export default function NewTrip() {
         description: data.description || undefined,
         start_date: data.start_date ? new Date(data.start_date).toISOString() : undefined,
         end_date: data.end_date ? new Date(data.end_date).toISOString() : undefined,
-        member_ids: selectedMembers,
+        member_usernames: [],
       });
       toast.success("Trip created!");
       navigate(`/trips/${trip.id}`);
@@ -72,7 +58,6 @@ export default function NewTrip() {
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-        {/* Trip Details */}
         <GlassCard className="space-y-5">
           <h2 className="font-semibold text-white flex items-center gap-2">
             <Plane size={16} className="text-cyan-400" /> Trip Details
@@ -104,58 +89,10 @@ export default function NewTrip() {
           </div>
         </GlassCard>
 
-        {/* Members */}
-        <GlassCard className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-semibold text-white flex items-center gap-2">
-              <Users size={16} className="text-emerald-400" /> Trip Members
-              <span className="text-xs text-gray-600 font-normal">(optional)</span>
-            </h2>
-            {selectedMembers.length > 0 && (
-              <span className="text-xs text-emerald-400 font-medium">{selectedMembers.length} selected</span>
-            )}
-          </div>
-
-          {people.length === 0 ? (
-            <div className="text-center py-4">
-              <p className="text-sm text-gray-500 mb-3">No people added yet</p>
-              <Link to="/people">
-                <Button variant="outline" size="sm">Add people first</Button>
-              </Link>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {people.map((person) => {
-                const selected = selectedMembers.includes(person.id);
-                return (
-                  <button
-                    key={person.id}
-                    type="button"
-                    onClick={() => toggleMember(person.id)}
-                    className={`w-full flex items-center gap-3 p-3 rounded-xl border transition-all text-left ${
-                      selected
-                        ? "border-emerald-500/40 bg-emerald-500/10"
-                        : "border-bg-border bg-bg-hover hover:border-gray-600"
-                    }`}
-                  >
-                    <Avatar name={person.name} color={person.avatar_color} size="sm" />
-                    <div className="flex-1 min-w-0">
-                      <p className={`text-sm font-medium truncate ${selected ? "text-emerald-300" : "text-white"}`}>
-                        {person.name}
-                      </p>
-                      {person.phone && <p className="text-xs text-gray-500">{person.phone}</p>}
-                    </div>
-                    <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${
-                      selected ? "border-emerald-500 bg-emerald-500" : "border-gray-600"
-                    }`}>
-                      {selected && <Check size={11} className="text-white" />}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </GlassCard>
+        <div className="flex items-start gap-3 px-4 py-3 rounded-xl bg-purple-500/5 border border-purple-500/15 text-xs text-gray-400">
+          <ShieldCheck size={14} className="text-purple-400 flex-shrink-0 mt-0.5" />
+          Trip members can be added after creation by searching their PayTrack @username.
+        </div>
 
         <div className="flex gap-3 pb-6">
           <Link to="/trips" className="flex-1">

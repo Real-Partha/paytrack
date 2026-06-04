@@ -60,7 +60,7 @@ if (BACKENDS[1]) {
 export const authApi = {
   me: () => api.get<AuthUser>("/auth/me").then((r) => r.data),
 
-  updateProfile: (data: { display_name?: string; username?: string; avatar_color?: string }) =>
+  updateProfile: (data: { display_name?: string; username?: string; avatar_color?: string; show_nickname?: boolean }) =>
     api.patch<AuthUser>("/auth/me", data).then((r) => r.data),
 
   uploadAvatar: (file: File) => {
@@ -146,11 +146,14 @@ export const peopleApi = {
   getSplits: (id: number, settled?: boolean) =>
     api.get<Split[]>(`/api/people/${id}/splits`, { params: { settled } }).then((r) => r.data),
 
-  link: (personId: number, username: string) =>
-    api.post<Person>(`/api/people/${personId}/link`, { username }).then((r) => r.data),
+  addContact: (username: string) =>
+    api.post<Person>("/api/people/contacts", { username }).then((r) => r.data),
 
-  unlink: (personId: number) =>
-    api.delete<Person>(`/api/people/${personId}/link`).then((r) => r.data),
+  removeContact: (canonicalPersonId: number) =>
+    api.delete(`/api/people/contacts/${canonicalPersonId}`),
+
+  setNickname: (personId: number, nickname: string | null) =>
+    api.put<Person>(`/api/people/${personId}/nickname`, { nickname }).then((r) => r.data),
 };
 
 // ── Payment Methods ───────────────────────────────────────────────────────────
@@ -197,8 +200,8 @@ export const tripsApi = {
   update: (id: number, data: unknown) =>
     api.put<Trip>(`/api/trips/${id}`, data).then((r) => r.data),
   delete: (id: number) => api.delete(`/api/trips/${id}`),
-  addMember: (tripId: number, person_id: number) =>
-    api.post<TripMember>(`/api/trips/${tripId}/members`, { person_id }).then((r) => r.data),
+  addMember: (tripId: number, username: string) =>
+    api.post<TripMember>(`/api/trips/${tripId}/members`, { username }).then((r) => r.data),
   removeMember: (tripId: number, personId: number) =>
     api.delete(`/api/trips/${tripId}/members/${personId}`),
 
