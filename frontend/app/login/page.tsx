@@ -246,6 +246,22 @@ function SparkMascot({ mood, shaking }: { mood: MascotMood; shaking: boolean }) 
   );
 }
 
+// ── Animated loading dots ────────────────────────────────────────────────────
+function LoadingDots() {
+  return (
+    <span className="inline-flex gap-1 ml-0.5">
+      {[0, 1, 2].map((i) => (
+        <motion.span
+          key={i}
+          className="w-1.5 h-1.5 rounded-full bg-purple-400 inline-block"
+          animate={{ opacity: [0.25, 1, 0.25], scale: [0.7, 1.2, 0.7] }}
+          transition={{ duration: 1, repeat: Infinity, delay: i * 0.18, ease: "easeInOut" }}
+        />
+      ))}
+    </span>
+  );
+}
+
 // ── OTP input boxes ───────────────────────────────────────────────────────────
 function OtpInput({
   value,
@@ -409,6 +425,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [shaking, setShaking] = useState(false);
   const [mascotMood, setMascotMood] = useState<MascotMood>("idle");
+  const [signingIn, setSigningIn] = useState(false);
 
   const [usernameState, setUsernameState] = useState<UsernameState>("idle");
   const [usernameMsg, setUsernameMsg] = useState("");
@@ -455,18 +472,18 @@ export default function LoginPage() {
   // ── Google sign-in ──────────────────────────────────────────────────────────
   async function handleGoogleSuccess(response: CredentialResponse) {
     if (!response.credential) return;
+    setSigningIn(true);
+    setMascotMood("happy");
     try {
       const { data } = await axios.post<{ access_token: string; user: AuthUser }>(
         `${BASE}/auth/google`,
         { credential: response.credential },
       );
-      setMascotMood("happy");
-      setTimeout(() => {
-        login(data.access_token, data.user);
-        toast.success(`Welcome, ${data.user.display_name}!`);
-        navigate("/", { replace: true });
-      }, 600);
+      login(data.access_token, data.user);
+      toast.success(`Welcome, ${data.user.display_name}!`);
+      navigate("/", { replace: true });
     } catch {
+      setSigningIn(false);
       shake();
       toast.error("Google sign-in failed. Please try again.");
     }
@@ -662,20 +679,126 @@ export default function LoginPage() {
           animate={{ opacity: 1, scale: 1 }}
           transition={{ delay: 0.2, type: "spring", stiffness: 200 }}
         >
-          <motion.div
-            animate={{ y: [0, -6, 0] }}
-            transition={{ duration: 2.8, repeat: Infinity, ease: "easeInOut" }}
-          >
-            <SparkMascot mood={mascotMood} shaking={shaking} />
-          </motion.div>
+          <div className="relative flex items-center justify-center">
+            {/* Orbit rings — only while signing in */}
+            <AnimatePresence>
+              {signingIn && (
+                <>
+                  {/* Outer ring with orbiting dot */}
+                  <motion.div
+                    key="orbit-outer"
+                    className="absolute w-44 h-44 rounded-full"
+                    style={{ border: "1.5px solid transparent", borderTopColor: "rgba(124,58,237,0.6)", borderRightColor: "rgba(236,72,153,0.3)" }}
+                    initial={{ opacity: 0, scale: 0.6 }}
+                    animate={{ opacity: 1, scale: 1, rotate: 360 }}
+                    exit={{ opacity: 0, scale: 0.6 }}
+                    transition={{ opacity: { duration: 0.4 }, scale: { duration: 0.4 }, rotate: { duration: 1.6, repeat: Infinity, ease: "linear", from: 0 } }}
+                  >
+                    <div className="w-2.5 h-2.5 rounded-full bg-purple-500 shadow-[0_0_10px_rgba(124,58,237,1)] absolute -top-[5px] left-1/2 -translate-x-1/2" />
+                  </motion.div>
+
+                  {/* Inner ring with orbiting dot */}
+                  <motion.div
+                    key="orbit-inner"
+                    className="absolute w-36 h-36 rounded-full"
+                    style={{ border: "1.5px solid transparent", borderBottomColor: "rgba(6,182,212,0.5)", borderLeftColor: "rgba(124,58,237,0.25)" }}
+                    initial={{ opacity: 0, scale: 0.6 }}
+                    animate={{ opacity: 1, scale: 1, rotate: -360 }}
+                    exit={{ opacity: 0, scale: 0.6 }}
+                    transition={{ opacity: { duration: 0.4 }, scale: { duration: 0.4 }, rotate: { duration: 2.2, repeat: Infinity, ease: "linear", from: 0 } }}
+                  >
+                    <div className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(6,182,212,0.9)] absolute -bottom-[4px] left-1/2 -translate-x-1/2" />
+                  </motion.div>
+
+                  {/* Outer glow pulse */}
+                  <motion.div
+                    key="glow-pulse"
+                    className="absolute w-40 h-40 rounded-full bg-purple-500/10"
+                    initial={{ opacity: 0, scale: 0.8 }}
+                    animate={{ opacity: [0.3, 0.6, 0.3], scale: [0.95, 1.08, 0.95] }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
+                  />
+                </>
+              )}
+            </AnimatePresence>
+
+            <motion.div
+              animate={{ y: signingIn ? [0, -10, 0] : [0, -6, 0] }}
+              transition={{ duration: signingIn ? 1.8 : 2.8, repeat: Infinity, ease: "easeInOut" }}
+            >
+              <SparkMascot mood={mascotMood} shaking={shaking} />
+            </motion.div>
+          </div>
         </motion.div>
 
         {/* Card */}
+        <AnimatePresence mode="wait">
+        {signingIn ? (
+          <motion.div
+            key="signing-in-card"
+            initial={{ opacity: 0, y: 12, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.97 }}
+            transition={{ duration: 0.35 }}
+            className="bg-bg-secondary/80 backdrop-blur-xl border border-purple-500/25 rounded-2xl overflow-hidden"
+            style={{ boxShadow: "0 0 0 1px rgba(124,58,237,0.15), 0 20px 60px rgba(0,0,0,0.5), 0 0 40px rgba(124,58,237,0.08)" }}
+          >
+            <motion.div
+              className="h-[2px] bg-gradient-to-r from-purple-600 via-pink-500 to-cyan-500"
+              animate={{ backgroundPosition: ["0% 50%", "100% 50%", "0% 50%"] }}
+              transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
+            />
+            <div className="p-8 text-center">
+              {/* Spinning rings widget */}
+              <div className="relative w-14 h-14 mx-auto mb-5">
+                <motion.div
+                  className="absolute inset-0 rounded-full"
+                  style={{ border: "2.5px solid transparent", borderTopColor: "#7c3aed", borderRightColor: "rgba(236,72,153,0.45)" }}
+                  animate={{ rotate: 360 }}
+                  transition={{ duration: 0.9, repeat: Infinity, ease: "linear" }}
+                />
+                <motion.div
+                  className="absolute inset-2 rounded-full"
+                  style={{ border: "2px solid transparent", borderBottomColor: "#06b6d4", borderLeftColor: "rgba(124,58,237,0.4)" }}
+                  animate={{ rotate: -360 }}
+                  transition={{ duration: 1.4, repeat: Infinity, ease: "linear" }}
+                />
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <motion.div
+                    className="w-3 h-3 rounded-full"
+                    style={{ backgroundColor: "#7c3aed" }}
+                    animate={{ scale: [0.7, 1.2, 0.7], opacity: [0.5, 1, 0.5] }}
+                    transition={{ duration: 1.2, repeat: Infinity, ease: "easeInOut" }}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-center gap-1 mb-2">
+                <h2 className="text-base font-bold text-white">Signing you in</h2>
+                <LoadingDots />
+              </div>
+              <p className="text-xs text-gray-500">Verifying your Google account</p>
+
+              {/* Animated progress bar */}
+              <div className="mt-5 h-1 bg-bg-hover rounded-full overflow-hidden">
+                <motion.div
+                  className="h-full rounded-full bg-gradient-to-r from-purple-600 via-pink-500 to-cyan-400"
+                  animate={{ x: ["-100%", "100%"] }}
+                  transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }}
+                  style={{ width: "60%" }}
+                />
+              </div>
+            </div>
+          </motion.div>
+        ) : (
         <motion.div
-          className="bg-bg-secondary/80 backdrop-blur-xl border border-bg-border rounded-2xl shadow-card overflow-hidden"
+          key="normal-card"
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -12 }}
           transition={{ delay: 0.15, duration: 0.5 }}
+          className="bg-bg-secondary/80 backdrop-blur-xl border border-bg-border rounded-2xl shadow-card overflow-hidden"
           style={{ boxShadow: "0 0 0 1px rgba(124,58,237,0.08), 0 20px 60px rgba(0,0,0,0.5)" }}
         >
           {/* Gradient top strip */}
@@ -925,6 +1048,8 @@ export default function LoginPage() {
             </AnimatePresence>
           </div>
         </motion.div>
+        )}
+        </AnimatePresence>
 
         {/* Bottom label */}
         <motion.p
