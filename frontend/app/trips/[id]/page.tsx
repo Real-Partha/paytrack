@@ -622,7 +622,19 @@ export default function TripDetail() {
                               </div>
                               <div className="flex-1 min-w-0">
                                 <p className="text-sm font-medium text-white truncate">{p.description}</p>
-                                {p.merchant && <p className="text-xs text-gray-600 truncate">· {p.merchant}</p>}
+                                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                  {p.merchant && <p className="text-[10px] text-gray-600 truncate">· {p.merchant}</p>}
+                                  <span className={`inline-flex items-center gap-1 text-[9px] font-semibold px-1.5 py-0.5 rounded-full flex-shrink-0 ${
+                                    p.paid_by_me
+                                      ? "bg-violet-500/15 text-violet-400 border border-violet-500/20"
+                                      : "bg-bg-card text-gray-400 border border-bg-border"
+                                  }`}>
+                                    <span className={`w-2.5 h-2.5 rounded-full flex items-center justify-center text-[7px] font-bold flex-shrink-0 ${p.paid_by_me ? "bg-violet-500/40 text-violet-200" : "bg-gray-600 text-gray-300"}`}>
+                                      {p.paid_by_me ? "Y" : (p.payer_name || "?").charAt(0).toUpperCase()}
+                                    </span>
+                                    {p.paid_by_me ? "You" : (p.payer_name || "Unknown")}
+                                  </span>
+                                </div>
                               </div>
                               <div className="flex-shrink-0 text-right">
                                 <p className="text-sm font-bold text-white">{formatCurrency(p.amount)}</p>
