@@ -479,9 +479,9 @@ export default function LoginPage() {
         `${BASE}/auth/google`,
         { credential: response.credential },
       );
-      login(data.access_token, data.user);
       toast.success(`Welcome, ${data.user.display_name}!`);
       await new Promise((r) => setTimeout(r, 5000));
+      login(data.access_token, data.user);
       navigate("/", { replace: true });
     } catch {
       setSigningIn(false);
