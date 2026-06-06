@@ -35,12 +35,22 @@ export default function NewPayment() {
   const [isSplit, setIsSplit] = useState(false);
 
   const selectedTrip = trips.find((t) => t.id === selectedTripId) ?? null;
-  // When a trip is selected, only show that trip's members in the split calculator
-  const splitPeople = selectedTrip
-    ? people.filter((p) =>
-        selectedTrip.members.some((m) => m.person_id === p.id) ||
-        (p.canonical_for_user_id != null && p.canonical_for_user_id === selectedTrip.owner_id)
-      )
+  // When a trip is selected, build split people directly from trip members so the
+  // current user (trip owner) is always included — their canonical Person isn't in
+  // the people list since you don't add yourself as a contact.
+  const splitPeople: Person[] = selectedTrip
+    ? selectedTrip.members.map((m) => {
+        const found = people.find((p) => p.id === m.person_id);
+        if (found) return found;
+        return {
+          id: m.person_id,
+          name: m.person_name,
+          avatar_color: m.person_avatar_color,
+          total_owed: 0,
+          is_canonical: true,
+          created_at: "",
+        } as Person;
+      })
     : people;
   const [saving, setSaving] = useState(false);
 
