@@ -85,7 +85,7 @@ export default function TripDetail() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [settlements, setSettlements] = useState<TripSettlements | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<Tab>("overview");
+  const [activeTab, setActiveTab] = useState<Tab>("expenses");
   const [editOpen, setEditOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -273,10 +273,10 @@ export default function TripDetail() {
 
 
   const tabs: { key: Tab; label: string; icon: React.ReactNode }[] = [
-    { key: "overview", label: "Overview", icon: <BarChart3 size={14} /> },
-    { key: "members", label: "Members", icon: <Users size={14} /> },
     { key: "expenses", label: "Expenses", icon: <Receipt size={14} /> },
     { key: "settlements", label: "Settlements", icon: <Wallet size={14} /> },
+    { key: "overview", label: "Analytics", icon: <BarChart3 size={14} /> },
+    { key: "members", label: "People", icon: <Users size={14} /> },
   ];
 
   const showTransactions = trip.simplify_splits
@@ -354,14 +354,14 @@ export default function TripDetail() {
           <button
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
-            className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-all ${
+            className={`flex-1 flex items-center justify-center gap-1 sm:gap-1.5 px-1 sm:px-3 py-2 rounded-lg text-[10px] sm:text-xs font-medium transition-all ${
               activeTab === tab.key
                 ? "bg-purple-600 text-white shadow-sm"
                 : "text-gray-400 hover:text-white hover:bg-bg-hover"
             }`}
           >
             {tab.icon}
-            <span className="hidden sm:inline">{tab.label}</span>
+            <span>{tab.label}</span>
           </button>
         ))}
       </div>
@@ -766,17 +766,17 @@ export default function TripDetail() {
               {spendBreakdown.items.length === 0 ? (
                 <p className="text-sm text-gray-500 text-center py-6">No payments involve you yet.</p>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-3">
                   {spendBreakdown.items.map((item) => (
                     <Link key={item.payment_id} to={`/payments/${item.payment_id}`} state={{ from: `/trips/${id}`, fromLabel: "Trip" }} onClick={() => setSpendBreakdownOpen(false)}>
-                      <div className="p-3 rounded-xl bg-bg-hover border border-bg-border hover:border-purple-500/30 transition-colors">
-                        <div className="flex items-start justify-between gap-2 mb-1.5">
+                      <div className="p-4 rounded-xl bg-bg-hover border border-bg-border hover:border-purple-500/30 transition-colors">
+                        <div className="flex items-start justify-between gap-2 mb-2">
                           <p className="text-sm font-medium text-white truncate flex-1">{item.description}</p>
                           <p className="text-xl font-bold text-purple-300 flex-shrink-0">
                             {formatCurrency(item.my_share)}
                           </p>
                         </div>
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between pt-2 border-t border-bg-border/60">
                           <div className="flex items-center gap-2 flex-wrap">
                             {item.paid_by_me ? (
                               <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded-full">I paid</span>
