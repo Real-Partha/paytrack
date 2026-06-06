@@ -128,7 +128,7 @@ export default function PaymentsPage() {
       ) : (
         <div className="space-y-2.5">
           {payments.map((p) => (
-            <Link key={p.id} to={`/payments/${p.id}`}>
+            <Link key={p.id} to={`/payments/${p.id}`} className="block">
               <div className="group glass rounded-2xl p-4 hover:shadow-card transition-all duration-200 border border-bg-border/50 hover:border-bg-border">
                 <div className="flex items-center gap-4">
                   <div
