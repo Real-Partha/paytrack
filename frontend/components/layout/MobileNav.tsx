@@ -11,12 +11,12 @@ const PRIMARY_NAV = [
   { href: "/", label: "Home", icon: LayoutDashboard },
   { href: "/payments", label: "Payments", icon: CreditCard },
   { href: "/people", label: "People", icon: Users },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
+  { href: "/trips", label: "Trips", icon: Plane },
   { href: "/profile", label: "Profile", icon: UserCircle, isProfile: true },
 ];
 
 const MORE_NAV = [
-  { href: "/trips", label: "Trips", icon: Plane },
+  { href: "/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/payment-methods", label: "Pay Methods", icon: Wallet },
   { href: "/categories", label: "Categories", icon: Tag },
 ];
