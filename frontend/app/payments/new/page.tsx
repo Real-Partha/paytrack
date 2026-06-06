@@ -13,6 +13,7 @@ import GlassCard from "@/components/ui/GlassCard";
 import SplitCalculator, { SplitEntry } from "@/components/payments/SplitCalculator";
 import { paymentsApi, categoriesApi, methodsApi, peopleApi, tripsApi } from "@/lib/api";
 import type { Category, PaymentMethod, Person, Trip } from "@/lib/types";
+import { useAuth } from "@/lib/auth";
 import { getMethodIcon } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +27,7 @@ interface FormData {
 
 export default function NewPayment() {
   const navigate = useNavigate();
+  const { user: authUser } = useAuth();
   const [categories, setCategories] = useState<Category[]>([]);
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
@@ -33,24 +35,27 @@ export default function NewPayment() {
   const [splits, setSplits] = useState<SplitEntry[]>([]);
   const [selectedTripId, setSelectedTripId] = useState<number | null>(null);
   const [isSplit, setIsSplit] = useState(false);
+  const [splitIncludeMe, setSplitIncludeMe] = useState(false);
 
   const selectedTrip = trips.find((t) => t.id === selectedTripId) ?? null;
-  // When a trip is selected, build split people directly from trip members so the
-  // current user (trip owner) is always included — their canonical Person isn't in
-  // the people list since you don't add yourself as a contact.
+  // Build split people from trip members, excluding the current user (payer).
+  // The payer is represented by the "You (me)" toggle in SplitCalculator, not a
+  // person entry — so including them in the list would create a duplicate.
   const splitPeople: Person[] = selectedTrip
-    ? selectedTrip.members.map((m) => {
-        const found = people.find((p) => p.id === m.person_id);
-        if (found) return found;
-        return {
-          id: m.person_id,
-          name: m.person_name,
-          avatar_color: m.person_avatar_color,
-          total_owed: 0,
-          is_canonical: true,
-          created_at: "",
-        } as Person;
-      })
+    ? selectedTrip.members
+        .filter((m) => m.linked_user_id !== authUser?.id)
+        .map((m) => {
+          const found = people.find((p) => p.id === m.person_id);
+          if (found) return found;
+          return {
+            id: m.person_id,
+            name: m.person_name,
+            avatar_color: m.person_avatar_color,
+            total_owed: 0,
+            is_canonical: true,
+            created_at: "",
+          } as Person;
+        })
     : people;
   const [saving, setSaving] = useState(false);
 
@@ -296,7 +301,7 @@ export default function NewPayment() {
                   <button
                     key={trip.id}
                     type="button"
-                    onClick={() => { setSelectedTripId(active ? null : trip.id); setSplits([]); }}
+                    onClick={() => { setSelectedTripId(active ? null : trip.id); setSplits([]); setSplitIncludeMe(false); }}
                     className={cn(
                       "flex items-center gap-3 p-3 rounded-xl border transition-all text-left",
                       active
@@ -381,14 +386,17 @@ export default function NewPayment() {
                       type="button"
                       onClick={() => {
                         const total = Number(amount) || 0;
-                        const n = splitPeople.length;
-                        if (!total || !n) return;
+                        // n = others + 1 for "me" (the payer)
+                        const others = splitPeople.length;
+                        const n = others + 1;
+                        if (!total || !others) return;
                         const each = parseFloat((total / n).toFixed(2));
                         const equalSplits = splitPeople.map((p, i) => ({
                           person_id: p.id,
-                          amount: i === n - 1 ? parseFloat((total - each * (n - 1)).toFixed(2)) : each,
+                          amount: i === others - 1 ? parseFloat((total - each * others).toFixed(2)) : each,
                         }));
                         setSplits(equalSplits);
+                        setSplitIncludeMe(true);
                         setSplitCalcKey((k) => k + 1);
                       }}
                       className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-[11px] font-medium transition-all border border-emerald-500/20"
@@ -397,7 +405,7 @@ export default function NewPayment() {
                     </button>
                   </div>
                 )}
-                <SplitCalculator key={splitCalcKey} total={Number(amount) || 0} people={splitPeople} value={splits} onChange={setSplits} />
+                <SplitCalculator key={splitCalcKey} total={Number(amount) || 0} people={splitPeople} value={splits} onChange={setSplits} initialIncludeMe={splitIncludeMe} />
               </>
             )
           )}

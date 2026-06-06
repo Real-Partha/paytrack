@@ -17,14 +17,15 @@ interface Props {
   people: Person[];
   value: SplitEntry[];
   onChange: (splits: SplitEntry[]) => void;
+  initialIncludeMe?: boolean;
 }
 
-export default function SplitCalculator({ total, people, value, onChange }: Props) {
+export default function SplitCalculator({ total, people, value, onChange, initialIncludeMe }: Props) {
   const [mode, setMode] = useState<"equal" | "custom">("equal");
   const [selected, setSelected] = useState<number[]>(value.map((v) => v.person_id));
   // "includeMe" means you (the payer) are counted in the denominator for equal splits
   // but no split record is created for you — you already paid it all
-  const [includeMe, setIncludeMe] = useState(false);
+  const [includeMe, setIncludeMe] = useState(initialIncludeMe ?? false);
 
   const assigned = value.reduce((s, v) => s + v.amount, 0);
   const remaining = total - assigned;
