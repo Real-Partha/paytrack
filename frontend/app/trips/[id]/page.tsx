@@ -517,10 +517,10 @@ export default function TripDetail() {
               <p className="text-gray-600 text-xs">When adding a payment, select this trip to track it here</p>
             </div>
           ) : (
-            <div className="space-y-1.5">
+            <div className="space-y-2.5">
               {payments.map((p) => (
                 <Link key={p.id} to={`/payments/${p.id}`} state={{ from: `/trips/${id}`, fromLabel: "Trip" }}>
-                  <div className="flex items-center gap-3 p-3 rounded-xl hover:bg-bg-hover transition-colors group">
+                  <div className="flex items-center gap-3 p-3 rounded-xl bg-bg-hover/40 border border-bg-border hover:bg-bg-hover transition-colors group">
                     <div
                       className="w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0"
                       style={{ backgroundColor: `${p.category_color || "#6b7280"}20` }}
