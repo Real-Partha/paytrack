@@ -396,3 +396,15 @@ class MySpendBreakdownItem(BaseModel):
 class MySpendBreakdownOut(BaseModel):
     items: List[MySpendBreakdownItem] = []
     total_my_spend: float = 0.0
+
+
+# ── Member Spend Summary ──────────────────────────────────────────────────────
+class MemberSpendItem(BaseModel):
+    name: str
+    total_paid: float
+    net_position: float  # positive = owed money back, negative = owes others
+
+
+class MemberSpendOut(BaseModel):
+    items: List[MemberSpendItem] = []
+    total_trip_spend: float = 0.0

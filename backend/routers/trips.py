@@ -475,6 +475,67 @@ def get_my_spend_breakdown(
     return schemas.MySpendBreakdownOut(items=items, total_my_spend=round(total, 2))
 
 
+@router.get("/{trip_id}/member-spend", response_model=schemas.MemberSpendOut)
+def get_member_spend(
+    trip_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Per-member total paid and net position across all trip payments."""
+    t = _get_accessible_trip(trip_id, current_user, db)
+
+    # user_id → display name (for matching payers)
+    user_to_name: dict[int, str] = {}
+    if t.owner:
+        user_to_name[t.owner_id] = t.owner.display_name
+    for m in t.members:
+        if m.linked_user_id and m.person:
+            user_to_name[m.linked_user_id] = m.person.name
+
+    # person_id → name (for split debtors)
+    all_person_ids = {s.person_id for p in t.payments for s in p.splits}
+    person_name_map: dict[int, str] = {}
+    if all_person_ids:
+        persons = db.query(models.Person).filter(models.Person.id.in_(all_person_ids)).all()
+        person_name_map = {p.id: p.name for p in persons}
+
+    paid_map: dict[str, float] = {}
+    net: dict[str, float] = {}
+
+    for payment in t.payments:
+        p_name = user_to_name.get(payment.owner_id) or (payment.owner.display_name if payment.owner else "Unknown")
+        paid_map[p_name] = paid_map.get(p_name, 0.0) + payment.amount
+
+        if not payment.is_split or not payment.splits:
+            continue
+        for split in payment.splits:
+            if split.is_settled:
+                continue
+            d_name = person_name_map.get(split.person_id, "Unknown")
+            if d_name == p_name:
+                continue
+            net[d_name] = net.get(d_name, 0.0) - split.amount
+            net[p_name] = net.get(p_name, 0.0) + split.amount
+
+    all_names = set(paid_map.keys()) | set(net.keys())
+    items = sorted(
+        [
+            schemas.MemberSpendItem(
+                name=name,
+                total_paid=round(paid_map.get(name, 0.0), 2),
+                net_position=round(net.get(name, 0.0), 2),
+            )
+            for name in all_names
+        ],
+        key=lambda x: -x.total_paid,
+    )
+
+    return schemas.MemberSpendOut(
+        items=items,
+        total_trip_spend=round(sum(p.amount for p in t.payments), 2),
+    )
+
+
 @router.post("/{trip_id}/leave", status_code=204)
 def leave_trip(
     trip_id: int,

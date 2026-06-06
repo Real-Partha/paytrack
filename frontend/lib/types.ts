@@ -82,6 +82,17 @@ export interface Payment {
   updated_at?: string;
 }
 
+export interface MemberSpendItem {
+  name: string;
+  total_paid: number;
+  net_position: number;
+}
+
+export interface MemberSpend {
+  items: MemberSpendItem[];
+  total_trip_spend: number;
+}
+
 export interface MySpendBreakdownItem {
   payment_id: number;
   description: string;

@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
 import {
   ArrowLeft, IndianRupee, FileText, Tag,
-  Wallet, Users, ImageIcon, X, FileType, Plane,
+  Wallet, Users, ImageIcon, X, FileType, Plane, Zap,
 } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
@@ -52,8 +52,16 @@ export default function NewPayment() {
   const [billFile, setBillFile] = useState<File | null>(null);
   const [billPreview, setBillPreview] = useState<string | null>(null); // null for PDFs
 
+  const [splitCalcKey, setSplitCalcKey] = useState(0);
+
   const { register, handleSubmit, watch, formState: { errors } } = useForm<FormData>({
-    defaultValues: { date: new Date().toISOString().slice(0, 16) },
+    defaultValues: {
+      date: (() => {
+        const n = new Date();
+        const p = (v: number) => String(v).padStart(2, "0");
+        return `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}T${p(n.getHours())}:${p(n.getMinutes())}`;
+      })(),
+    },
   });
   const amount = watch("amount");
 
@@ -355,11 +363,31 @@ export default function NewPayment() {
             ) : (
               <>
                 {selectedTrip && (
-                  <p className="text-xs text-cyan-500/80 flex items-center gap-1.5 -mt-1">
-                    <Plane size={10} /> Showing {splitPeople.length} member{splitPeople.length !== 1 ? "s" : ""} of {selectedTrip.name}
-                  </p>
+                  <div className="flex items-center justify-between -mt-1">
+                    <p className="text-xs text-cyan-500/80 flex items-center gap-1.5">
+                      <Plane size={10} /> Showing {splitPeople.length} member{splitPeople.length !== 1 ? "s" : ""} of {selectedTrip.name}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const total = Number(amount) || 0;
+                        const n = splitPeople.length;
+                        if (!total || !n) return;
+                        const each = parseFloat((total / n).toFixed(2));
+                        const equalSplits = splitPeople.map((p, i) => ({
+                          person_id: p.id,
+                          amount: i === n - 1 ? parseFloat((total - each * (n - 1)).toFixed(2)) : each,
+                        }));
+                        setSplits(equalSplits);
+                        setSplitCalcKey((k) => k + 1);
+                      }}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-[11px] font-medium transition-all border border-emerald-500/20"
+                    >
+                      <Zap size={10} /> Split equally among all
+                    </button>
+                  </div>
                 )}
-                <SplitCalculator total={Number(amount) || 0} people={splitPeople} value={splits} onChange={setSplits} />
+                <SplitCalculator key={splitCalcKey} total={Number(amount) || 0} people={splitPeople} value={splits} onChange={setSplits} />
               </>
             )
           )}

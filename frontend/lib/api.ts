@@ -3,7 +3,7 @@ import type {
   Payment, Person, PaymentMethod, Category,
   OverviewStats, CategorySpend, TimeSeriesPoint,
   PaymentMethodSpend, PersonOwed, Split, Trip, TripMember, LinkedUser,
-  TripInvitation, TripSettlements, MySpendBreakdown,
+  TripInvitation, TripSettlements, MySpendBreakdown, MemberSpend,
 } from "./types";
 import type { AuthUser } from "./auth";
 import { getStoredToken } from "./auth";
@@ -218,6 +218,8 @@ export const tripsApi = {
     api.post(`/api/trips/${tripId}/leave`),
   getMySpendBreakdown: (tripId: number) =>
     api.get<MySpendBreakdown>(`/api/trips/${tripId}/my-spend-breakdown`).then((r) => r.data),
+  getMemberSpend: (tripId: number) =>
+    api.get<MemberSpend>(`/api/trips/${tripId}/member-spend`).then((r) => r.data),
 };
 
 export const imageUrl = (filename: string | null | undefined): string => {

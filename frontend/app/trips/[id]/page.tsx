@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft, Plane, MapPin, Calendar, IndianRupee, Users,
@@ -15,7 +15,7 @@ import Modal from "@/components/ui/Modal";
 import Input from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Input";
 import { tripsApi, paymentsApi, usersApi } from "@/lib/api";
-import type { Trip, Payment, TripSettlements, MySpendBreakdown, LinkedUser } from "@/lib/types";
+import type { Trip, Payment, TripSettlements, MySpendBreakdown, MemberSpend, LinkedUser } from "@/lib/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import toast from "react-hot-toast";
 import { useForm } from "react-hook-form";
@@ -100,6 +100,9 @@ export default function TripDetail() {
   const [spendBreakdownOpen, setSpendBreakdownOpen] = useState(false);
   const [spendBreakdown, setSpendBreakdown] = useState<MySpendBreakdown | null>(null);
   const [loadingBreakdown, setLoadingBreakdown] = useState(false);
+  const [memberSpend, setMemberSpend] = useState<MemberSpend | null>(null);
+  const [loadingMemberSpend, setLoadingMemberSpend] = useState(false);
+  const [collapsedDays, setCollapsedDays] = useState<Set<string>>(new Set());
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<EditForm>();
 
@@ -117,6 +120,16 @@ export default function TripDetail() {
   };
 
   useEffect(() => { load(); }, [id]);
+
+  useEffect(() => {
+    if (activeTab === "overview" && !memberSpend && !loadingMemberSpend) {
+      setLoadingMemberSpend(true);
+      tripsApi.getMemberSpend(Number(id))
+        .then(setMemberSpend)
+        .catch(() => {})
+        .finally(() => setLoadingMemberSpend(false));
+    }
+  }, [activeTab]);
 
   function openEdit() {
     if (!trip) return;
@@ -284,6 +297,29 @@ export default function TripDetail() {
     ? settlements?.simplified ?? []
     : settlements?.basic ?? [];
 
+  // Group trip payments by local date for the daily timeline
+  const paymentsByDay = useMemo(() => {
+    const groups = new Map<string, { dateStr: string; dayNum: number | null; total: number; items: Payment[] }>();
+    const sorted = [...payments].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    for (const p of sorted) {
+      const d = new Date(p.date);
+      const dateKey = d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+      let dayNum: number | null = null;
+      if (trip.start_date) {
+        const start = new Date(trip.start_date);
+        start.setHours(0, 0, 0, 0);
+        const pDay = new Date(d);
+        pDay.setHours(0, 0, 0, 0);
+        dayNum = Math.round((pDay.getTime() - start.getTime()) / 86400000) + 1;
+      }
+      if (!groups.has(dateKey)) groups.set(dateKey, { dateStr: dateKey, dayNum, total: 0, items: [] });
+      const g = groups.get(dateKey)!;
+      g.total += p.amount;
+      g.items.push(p);
+    }
+    return Array.from(groups.values());
+  }, [payments, trip.start_date]);
+
   return (
     <div className="p-4 lg:p-8 max-w-3xl mx-auto">
       {/* Header */}
@@ -392,6 +428,37 @@ export default function TripDetail() {
           )}
 
           {/* Category breakdown */}
+          {/* Member spend summary */}
+          <GlassCard>
+            <h2 className="font-semibold text-white mb-4 text-sm flex items-center gap-2">
+              <Users size={14} className="text-purple-400" /> Member Spend
+            </h2>
+            {loadingMemberSpend ? (
+              <div className="flex justify-center py-6"><Loader size="sm" /></div>
+            ) : memberSpend && memberSpend.items.length > 0 ? (
+              <div className="space-y-2">
+                {memberSpend.items.map((item) => (
+                  <div key={item.name} className="flex items-center gap-3 p-2.5 rounded-xl bg-bg-hover border border-bg-border">
+                    <div className="w-7 h-7 rounded-full bg-purple-500/20 flex items-center justify-center flex-shrink-0">
+                      <span className="text-[10px] font-bold text-purple-300">{item.name.charAt(0).toUpperCase()}</span>
+                    </div>
+                    <p className="flex-1 text-sm font-medium text-white truncate">{item.name}</p>
+                    <div className="text-right flex-shrink-0">
+                      <p className="text-sm font-bold text-cyan-400">{formatCurrency(item.total_paid)}</p>
+                      {Math.abs(item.net_position) > 0.5 && (
+                        <p className={`text-[10px] font-medium ${item.net_position > 0 ? "text-emerald-400" : "text-red-400"}`}>
+                          {item.net_position > 0 ? `+${formatCurrency(item.net_position)} owed back` : `owes ${formatCurrency(-item.net_position)}`}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500 text-center py-4">No expenses recorded yet</p>
+            )}
+          </GlassCard>
+
           {categoryBreakdown.length > 0 ? (
             <GlassCard>
               <h2 className="font-semibold text-white mb-4 text-sm">Spending by Category</h2>
@@ -517,15 +584,13 @@ export default function TripDetail() {
               <p className="text-gray-500 text-sm mb-1">No expenses yet for this trip</p>
               <p className="text-gray-600 text-xs">When adding a payment, select this trip to track it here</p>
             </div>
-          ) : (
+          ) : paymentsByDay.length <= 1 ? (
+            // Single day — flat list, no grouping needed
             <div className="space-y-2.5">
               {payments.map((p) => (
                 <Link key={p.id} to={`/payments/${p.id}`} state={{ from: `/trips/${id}`, fromLabel: "Trip" }} className="block">
-                  <div className="flex items-center gap-3 p-3 rounded-xl bg-bg-hover/40 border border-bg-border hover:bg-bg-hover transition-colors group">
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0"
-                      style={{ backgroundColor: `${p.category_color || "#6b7280"}20` }}
-                    >
+                  <div className="flex items-center gap-3 p-3 rounded-xl bg-bg-hover/40 border border-bg-border hover:bg-bg-hover transition-colors">
+                    <div className="w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0" style={{ backgroundColor: `${p.category_color || "#6b7280"}20` }}>
                       {p.category_icon || "💰"}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -537,13 +602,63 @@ export default function TripDetail() {
                     </div>
                     <div className="flex-shrink-0 text-right">
                       <p className="text-sm font-bold text-white">{formatCurrency(p.amount)}</p>
-                      {p.is_split && (
-                        <span className="text-[10px] text-cyan-400 bg-cyan-500/10 px-1.5 py-0.5 rounded-full">Split</span>
-                      )}
+                      {p.is_split && <span className="text-[10px] text-cyan-400 bg-cyan-500/10 px-1.5 py-0.5 rounded-full">Split</span>}
                     </div>
                   </div>
                 </Link>
               ))}
+            </div>
+          ) : (
+            // Multi-day — collapsible day groups
+            <div className="space-y-3">
+              {paymentsByDay.map(({ dateStr, dayNum, total, items: dayPayments }) => {
+                const isCollapsed = collapsedDays.has(dateStr);
+                return (
+                  <div key={dateStr}>
+                    <button
+                      onClick={() => setCollapsedDays((prev) => {
+                        const next = new Set(prev);
+                        next.has(dateStr) ? next.delete(dateStr) : next.add(dateStr);
+                        return next;
+                      })}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-bg-secondary border border-bg-border hover:bg-bg-hover transition-colors"
+                    >
+                      <div className="flex-1 flex items-center gap-2 text-left min-w-0">
+                        {dayNum !== null && dayNum > 0 && (
+                          <span className="text-[10px] font-bold text-purple-400 bg-purple-500/10 border border-purple-500/20 px-1.5 py-0.5 rounded-full flex-shrink-0">
+                            Day {dayNum}
+                          </span>
+                        )}
+                        <span className="text-xs font-medium text-gray-300 truncate">{dateStr}</span>
+                        <span className="text-[10px] text-gray-600 flex-shrink-0">{dayPayments.length} expense{dayPayments.length !== 1 ? "s" : ""}</span>
+                      </div>
+                      <span className="text-sm font-bold text-white flex-shrink-0">{formatCurrency(total)}</span>
+                      <ChevronDown size={14} className={`text-gray-500 flex-shrink-0 transition-transform ${isCollapsed ? "" : "rotate-180"}`} />
+                    </button>
+                    {!isCollapsed && (
+                      <div className="space-y-2 mt-1.5 ml-1">
+                        {dayPayments.map((p) => (
+                          <Link key={p.id} to={`/payments/${p.id}`} state={{ from: `/trips/${id}`, fromLabel: "Trip" }} className="block">
+                            <div className="flex items-center gap-3 p-3 rounded-xl bg-bg-hover/40 border border-bg-border hover:bg-bg-hover transition-colors">
+                              <div className="w-9 h-9 rounded-xl flex items-center justify-center text-lg flex-shrink-0" style={{ backgroundColor: `${p.category_color || "#6b7280"}20` }}>
+                                {p.category_icon || "💰"}
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <p className="text-sm font-medium text-white truncate">{p.description}</p>
+                                {p.merchant && <p className="text-xs text-gray-600 truncate">· {p.merchant}</p>}
+                              </div>
+                              <div className="flex-shrink-0 text-right">
+                                <p className="text-sm font-bold text-white">{formatCurrency(p.amount)}</p>
+                                {p.is_split && <span className="text-[10px] text-cyan-400 bg-cyan-500/10 px-1.5 py-0.5 rounded-full">Split</span>}
+                              </div>
+                            </div>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </GlassCard>
