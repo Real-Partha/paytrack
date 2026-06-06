@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -56,13 +57,17 @@ def _compute_my_spend(t: models.Trip, current_user_id: int, db: Session) -> floa
     """Net personal cost: what the user paid minus what they get back, plus what they owe others."""
     my_person_ids = _get_my_person_ids(t, current_user_id)
 
-    # Direct DB lookup: catch persons whose Person.linked_user_id matches even when
-    # TripMember.linked_user_id is stale (was NULL when the member was created).
+    # Direct DB lookup: catch persons whose Person.linked_user_id or canonical_for_user_id
+    # matches the current user (handles stale TripMember.linked_user_id and trip owners
+    # whose canonical Person is in splits but they have no TripMember row).
     split_person_ids = {s.person_id for p in t.payments for s in p.splits}
     if split_person_ids:
         extra = {r[0] for r in db.query(models.Person.id).filter(
             models.Person.id.in_(split_person_ids),
-            models.Person.linked_user_id == current_user_id,
+            or_(
+                models.Person.linked_user_id == current_user_id,
+                models.Person.canonical_for_user_id == current_user_id,
+            ),
         ).all()}
         my_person_ids |= extra
 
@@ -428,12 +433,16 @@ def get_my_spend_breakdown(
     t = _get_accessible_trip(trip_id, current_user, db)
     my_person_ids = _get_my_person_ids(t, current_user.id)
 
-    # Also catch persons in splits whose linked_user_id matches (handles edge cases)
+    # Also catch persons in splits whose linked_user_id or canonical_for_user_id matches
+    # (handles stale TripMember.linked_user_id and trip owners with no TripMember row).
     split_person_ids = {s.person_id for p in t.payments for s in p.splits}
     if split_person_ids:
         extra = {r[0] for r in db.query(models.Person.id).filter(
             models.Person.id.in_(split_person_ids),
-            models.Person.linked_user_id == current_user.id,
+            or_(
+                models.Person.linked_user_id == current_user.id,
+                models.Person.canonical_for_user_id == current_user.id,
+            ),
         ).all()}
         my_person_ids |= extra
 
