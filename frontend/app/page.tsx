@@ -9,6 +9,7 @@ import SpendingAreaChart from "@/components/charts/SpendingAreaChart";
 import CategoryDonut from "@/components/charts/CategoryDonut";
 import MonthlyBarChart from "@/components/charts/MonthlyBarChart";
 import GlassCard from "@/components/ui/GlassCard";
+import Loader from "@/components/ui/Loader";
 import Avatar from "@/components/ui/Avatar";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
@@ -46,7 +47,7 @@ export default function Dashboard() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-screen">
-        <div className="w-10 h-10 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+        <Loader size="lg" />
       </div>
     );
   }

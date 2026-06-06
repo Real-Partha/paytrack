@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { ArrowLeft, Check, CreditCard, IndianRupee, ShieldCheck, Tag, Pencil, X, Loader2 } from "lucide-react";
 import GlassCard from "@/components/ui/GlassCard";
+import Loader from "@/components/ui/Loader";
 import Avatar from "@/components/ui/Avatar";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
@@ -113,7 +114,7 @@ export default function PersonDetail() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-screen">
-        <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+        <Loader />
       </div>
     );
   }
@@ -265,7 +266,7 @@ export default function PersonDetail() {
                   }`}
                 >
                   {settlingId === split.id ? (
-                    <div className="w-3.5 h-3.5 border border-current border-t-transparent rounded-full animate-spin" />
+                    <Loader size="xs" />
                   ) : (
                     <Check size={14} />
                   )}

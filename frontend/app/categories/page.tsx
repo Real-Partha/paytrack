@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Plus, Tag, Pencil, Trash2 } from "lucide-react";
 import Button from "@/components/ui/Button";
+import Loader from "@/components/ui/Loader";
 import Modal from "@/components/ui/Modal";
 import GlassCard from "@/components/ui/GlassCard";
 import PageHeader from "@/components/ui/PageHeader";
@@ -98,7 +99,7 @@ export default function CategoriesPage() {
 
       {loading ? (
         <div className="flex items-center justify-center h-64">
-          <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+          <Loader />
         </div>
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">

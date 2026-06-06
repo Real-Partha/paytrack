@@ -5,6 +5,7 @@ import {
   Mail, Check, X, Crown, Share2, Clock,
 } from "lucide-react";
 import Button from "@/components/ui/Button";
+import Loader from "@/components/ui/Loader";
 import GlassCard from "@/components/ui/GlassCard";
 import Avatar from "@/components/ui/Avatar";
 import PageHeader from "@/components/ui/PageHeader";
@@ -60,7 +61,7 @@ function InvitationCard({
           className="w-8 h-8 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 flex items-center justify-center text-red-400 transition-all disabled:opacity-40"
         >
           {loading === "reject" ? (
-            <div className="w-3 h-3 border border-current border-t-transparent rounded-full animate-spin" />
+            <Loader size="xs" />
           ) : (
             <X size={14} />
           )}
@@ -71,7 +72,7 @@ function InvitationCard({
           className="w-8 h-8 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 flex items-center justify-center text-emerald-400 transition-all disabled:opacity-40"
         >
           {loading === "accept" ? (
-            <div className="w-3 h-3 border border-current border-t-transparent rounded-full animate-spin" />
+            <Loader size="xs" />
           ) : (
             <Check size={14} />
           )}
@@ -140,7 +141,7 @@ export default function TripsPage() {
 
       {loading ? (
         <div className="flex items-center justify-center h-64">
-          <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+          <Loader />
         </div>
       ) : trips.length === 0 && invitations.length === 0 ? (
         <div className="text-center py-24">

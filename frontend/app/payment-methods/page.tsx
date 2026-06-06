@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Plus, Wallet, Pencil, Trash2, CreditCard, Smartphone, Banknote, Building2 } from "lucide-react";
 import Button from "@/components/ui/Button";
+import Loader from "@/components/ui/Loader";
 import Modal from "@/components/ui/Modal";
 import GlassCard from "@/components/ui/GlassCard";
 import PageHeader from "@/components/ui/PageHeader";
@@ -119,7 +120,7 @@ export default function PaymentMethodsPage() {
 
       {loading ? (
         <div className="flex items-center justify-center h-64">
-          <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+          <Loader />
         </div>
       ) : methods.length === 0 ? (
         <div className="text-center py-24">

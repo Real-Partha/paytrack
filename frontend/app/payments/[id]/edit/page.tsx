@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
 import { ArrowLeft, Plane, ImageIcon, FileType, Upload, X } from "lucide-react";
 import Button from "@/components/ui/Button";
+import Loader from "@/components/ui/Loader";
 import Input from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Input";
 import GlassCard from "@/components/ui/GlassCard";
@@ -136,7 +137,7 @@ export default function EditPayment() {
   if (!payment) {
     return (
       <div className="flex items-center justify-center h-screen">
-        <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+        <Loader />
       </div>
     );
   }

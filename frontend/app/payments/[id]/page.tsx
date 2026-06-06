@@ -6,6 +6,7 @@ import {
   Users, ImageIcon, Check, StickyNote, FileType, ExternalLink, Eye, User,
 } from "lucide-react";
 import GlassCard from "@/components/ui/GlassCard";
+import Loader from "@/components/ui/Loader";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
 import Avatar from "@/components/ui/Avatar";
@@ -55,7 +56,7 @@ export default function PaymentDetail() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-screen">
-        <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+        <Loader />
       </div>
     );
   }
@@ -234,7 +235,7 @@ export default function PaymentDetail() {
                     }`}
                   >
                     {settlingId === split.id ? (
-                      <div className="w-3 h-3 border border-current border-t-transparent rounded-full animate-spin" />
+                      <Loader size="xs" />
                     ) : (
                       <Check size={13} />
                     )}

@@ -1,4 +1,5 @@
 import { Navigate, Routes, Route } from "react-router-dom";
+import Loader from "../components/ui/Loader";
 import { Toaster } from "react-hot-toast";
 import { useAuth } from "@/lib/auth";
 import Sidebar from "../components/layout/Sidebar";
@@ -37,7 +38,7 @@ function ProtectedLayout() {
   if (loading) {
     return (
       <div className="bg-bg-primary min-h-screen flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+        <Loader size="lg" />
       </div>
     );
   }
