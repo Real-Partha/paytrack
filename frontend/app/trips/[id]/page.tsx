@@ -585,32 +585,8 @@ export default function TripDetail() {
               <p className="text-gray-500 text-sm mb-1">No expenses yet for this trip</p>
               <p className="text-gray-600 text-xs">When adding a payment, select this trip to track it here</p>
             </div>
-          ) : paymentsByDay.length <= 1 ? (
-            // Single day — flat list, no grouping needed
-            <div className="space-y-2.5">
-              {payments.map((p) => (
-                <Link key={p.id} to={`/payments/${p.id}`} state={{ from: `/trips/${id}`, fromLabel: "Trip" }} className="block">
-                  <div className="flex items-center gap-3 p-3 rounded-xl bg-bg-hover/40 border border-bg-border hover:bg-bg-hover transition-colors">
-                    <div className="w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0" style={{ backgroundColor: `${p.category_color || "#6b7280"}20` }}>
-                      {p.category_icon || "💰"}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-white truncate">{p.description}</p>
-                      <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                        <p className="text-xs text-gray-500">{formatDate(p.date)}</p>
-                        {p.merchant && <p className="text-xs text-gray-600">· {p.merchant}</p>}
-                      </div>
-                    </div>
-                    <div className="flex-shrink-0 text-right">
-                      <p className="text-sm font-bold text-white">{formatCurrency(p.amount)}</p>
-                      {p.is_split && <span className="text-[10px] text-cyan-400 bg-cyan-500/10 px-1.5 py-0.5 rounded-full">Split</span>}
-                    </div>
-                  </div>
-                </Link>
-              ))}
-            </div>
           ) : (
-            // Multi-day — collapsible day groups
+            // Day-grouped timeline — always shown when there are payments
             <div className="space-y-3">
               {paymentsByDay.map(({ dateStr, dayNum, total, items: dayPayments }) => {
                 const isCollapsed = collapsedDays.has(dateStr);
