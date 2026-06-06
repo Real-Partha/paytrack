@@ -260,6 +260,30 @@ export default function TripDetail() {
     }
   }
 
+  // Must be above early returns — Rules of Hooks
+  const paymentsByDay = useMemo(() => {
+    const groups = new Map<string, { dateStr: string; dayNum: number | null; total: number; items: Payment[] }>();
+    const sorted = [...payments].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    for (const p of sorted) {
+      const d = new Date(p.date);
+      const dateKey = d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+      let dayNum: number | null = null;
+      const startDate = trip?.start_date;
+      if (startDate) {
+        const start = new Date(startDate);
+        start.setHours(0, 0, 0, 0);
+        const pDay = new Date(d);
+        pDay.setHours(0, 0, 0, 0);
+        dayNum = Math.round((pDay.getTime() - start.getTime()) / 86400000) + 1;
+      }
+      if (!groups.has(dateKey)) groups.set(dateKey, { dateStr: dateKey, dayNum, total: 0, items: [] });
+      const g = groups.get(dateKey)!;
+      g.total += p.amount;
+      g.items.push(p);
+    }
+    return Array.from(groups.values());
+  }, [payments, trip?.start_date]);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-screen">
@@ -296,29 +320,6 @@ export default function TripDetail() {
   const showTransactions = trip.simplify_splits
     ? settlements?.simplified ?? []
     : settlements?.basic ?? [];
-
-  // Group trip payments by local date for the daily timeline
-  const paymentsByDay = useMemo(() => {
-    const groups = new Map<string, { dateStr: string; dayNum: number | null; total: number; items: Payment[] }>();
-    const sorted = [...payments].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-    for (const p of sorted) {
-      const d = new Date(p.date);
-      const dateKey = d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-      let dayNum: number | null = null;
-      if (trip.start_date) {
-        const start = new Date(trip.start_date);
-        start.setHours(0, 0, 0, 0);
-        const pDay = new Date(d);
-        pDay.setHours(0, 0, 0, 0);
-        dayNum = Math.round((pDay.getTime() - start.getTime()) / 86400000) + 1;
-      }
-      if (!groups.has(dateKey)) groups.set(dateKey, { dateStr: dateKey, dayNum, total: 0, items: [] });
-      const g = groups.get(dateKey)!;
-      g.total += p.amount;
-      g.items.push(p);
-    }
-    return Array.from(groups.values());
-  }, [payments, trip.start_date]);
 
   return (
     <div className="p-4 lg:p-8 max-w-3xl mx-auto">
