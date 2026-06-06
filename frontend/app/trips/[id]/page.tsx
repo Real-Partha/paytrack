@@ -344,7 +344,7 @@ export default function TripDetail() {
         </div>
         <div className="bg-bg-secondary rounded-xl p-3 border border-bg-border text-center">
           <p className="text-[10px] text-gray-500 mb-0.5">Members</p>
-          <p className="text-base font-bold text-emerald-400">{trip.members.length}</p>
+          <p className="text-base font-bold text-emerald-400">{trip.members.length + 1}</p>
         </div>
       </div>
 
@@ -430,7 +430,7 @@ export default function TripDetail() {
         <GlassCard>
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-semibold text-white flex items-center gap-2 text-sm">
-              <Users size={14} className="text-emerald-400" /> Members ({trip.members.length})
+              <Users size={14} className="text-emerald-400" /> Members ({trip.members.length + 1})
             </h2>
             {trip.is_owner && (
               <button

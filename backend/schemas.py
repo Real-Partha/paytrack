@@ -303,6 +303,7 @@ class TripOut(BaseModel):
     simplify_splits: bool = False
     owner_name: str = ""
     owner_id: int = 0
+    owner_avatar_color: str = "#7c3aed"
     my_invitation_status: Optional[str] = None
     my_spend: float = 0.0  # current user's net personal cost in this trip
 

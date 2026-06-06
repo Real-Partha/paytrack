@@ -242,37 +242,40 @@ function TripCard({ trip }: { trip: Trip }) {
           </div>
         </div>
 
-        {/* Members */}
-        {trip.members.length > 0 ? (
+        {/* Members — total count includes the trip owner */}
+        {(() => {
+          const totalCount = trip.members.length + 1;
+          const avatarSlots = [
+            { id: -trip.owner_id, name: trip.owner_name, color: trip.owner_avatar_color },
+            ...acceptedMembers.map((m) => ({ id: m.id, name: m.person_name, color: m.person_avatar_color })),
+          ];
+          return (
           <div className="flex items-center gap-1.5">
             <div className="flex -space-x-2">
-              {acceptedMembers.slice(0, 5).map((m) => (
+              {avatarSlots.slice(0, 5).map((a) => (
                 <Avatar
-                  key={m.id}
-                  name={m.person_name}
-                  color={m.person_avatar_color}
+                  key={a.id}
+                  name={a.name}
+                  color={a.color}
                   size="xs"
                   className="ring-2 ring-bg-secondary"
                 />
               ))}
-              {trip.members.length > 5 && (
+              {totalCount > 5 && (
                 <div className="w-6 h-6 rounded-full bg-bg-hover border-2 border-bg-secondary flex items-center justify-center">
-                  <span className="text-[9px] text-gray-400">+{trip.members.length - 5}</span>
+                  <span className="text-[9px] text-gray-400">+{totalCount - 5}</span>
                 </div>
               )}
             </div>
-            <span className="text-xs text-gray-500 ml-1">{trip.members.length} {trip.members.length === 1 ? "member" : "members"}</span>
+            <span className="text-xs text-gray-500 ml-1">{totalCount} {totalCount === 1 ? "member" : "members"}</span>
             {pendingCount > 0 && (
               <span className="flex items-center gap-0.5 text-[10px] text-amber-400 ml-1">
                 <Clock size={9} /> {pendingCount} pending
               </span>
             )}
           </div>
-        ) : (
-          <div className="flex items-center gap-1.5 text-xs text-gray-600">
-            <Users size={12} /> No members added
-          </div>
-        )}
+          );
+        })()}
       </GlassCard>
     </Link>
   );
