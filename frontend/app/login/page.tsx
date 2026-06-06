@@ -481,6 +481,7 @@ export default function LoginPage() {
       );
       login(data.access_token, data.user);
       toast.success(`Welcome, ${data.user.display_name}!`);
+      await new Promise((r) => setTimeout(r, 5000));
       navigate("/", { replace: true });
     } catch {
       setSigningIn(false);
