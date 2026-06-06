@@ -3,7 +3,7 @@ import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
   ArrowLeft, Pencil, Trash2, Calendar, Tag, Wallet,
-  Users, ImageIcon, Check, StickyNote, FileType, ExternalLink, Eye,
+  Users, ImageIcon, Check, StickyNote, FileType, ExternalLink, Eye, User,
 } from "lucide-react";
 import GlassCard from "@/components/ui/GlassCard";
 import Button from "@/components/ui/Button";
@@ -194,6 +194,22 @@ export default function PaymentDetail() {
           </div>
 
           <div className="space-y-3">
+            {(() => {
+              const allSplits = payment.splits.reduce((s, sp) => s + sp.amount, 0);
+              const myShare = payment.amount - allSplits;
+              return payment.paid_by_me && myShare > 0.005 ? (
+                <div className="flex items-center gap-3 p-3 rounded-xl bg-violet-500/8 border border-violet-500/20">
+                  <div className="w-8 h-8 rounded-full bg-violet-500/20 flex items-center justify-center flex-shrink-0">
+                    <User size={14} className="text-violet-300" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-violet-200">You (your share)</p>
+                    <p className="text-[10px] text-violet-400">already covered — you paid</p>
+                  </div>
+                  <span className="text-sm font-bold tabular text-violet-300">{formatCurrency(myShare)}</span>
+                </div>
+              ) : null;
+            })()}
             {payment.splits.map((split) => (
               <div
                 key={split.id}
