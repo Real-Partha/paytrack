@@ -37,7 +37,10 @@ export default function NewPayment() {
   const selectedTrip = trips.find((t) => t.id === selectedTripId) ?? null;
   // When a trip is selected, only show that trip's members in the split calculator
   const splitPeople = selectedTrip
-    ? people.filter((p) => selectedTrip.members.some((m) => m.person_id === p.id))
+    ? people.filter((p) =>
+        selectedTrip.members.some((m) => m.person_id === p.id) ||
+        (p.canonical_for_user_id != null && p.canonical_for_user_id === selectedTrip.owner_id)
+      )
     : people;
   const [saving, setSaving] = useState(false);
 
