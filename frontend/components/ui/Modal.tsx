@@ -28,7 +28,7 @@ export default function Modal({ open, onClose, title, children, size = "md" }: P
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center px-4 py-10 sm:py-6 animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-4 pt-10 pb-24 sm:py-6 animate-fade-in">
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
       <div
         className={cn(
