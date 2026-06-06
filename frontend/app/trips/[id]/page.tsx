@@ -520,7 +520,7 @@ export default function TripDetail() {
           ) : (
             <div className="space-y-2.5">
               {payments.map((p) => (
-                <Link key={p.id} to={`/payments/${p.id}`} state={{ from: `/trips/${id}`, fromLabel: "Trip" }}>
+                <Link key={p.id} to={`/payments/${p.id}`} state={{ from: `/trips/${id}`, fromLabel: "Trip" }} className="block">
                   <div className="flex items-center gap-3 p-3 rounded-xl bg-bg-hover/40 border border-bg-border hover:bg-bg-hover transition-colors group">
                     <div
                       className="w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0"
@@ -769,7 +769,7 @@ export default function TripDetail() {
               ) : (
                 <div className="space-y-3">
                   {spendBreakdown.items.map((item) => (
-                    <Link key={item.payment_id} to={`/payments/${item.payment_id}`} state={{ from: `/trips/${id}`, fromLabel: "Trip" }} onClick={() => setSpendBreakdownOpen(false)}>
+                    <Link key={item.payment_id} to={`/payments/${item.payment_id}`} state={{ from: `/trips/${id}`, fromLabel: "Trip" }} onClick={() => setSpendBreakdownOpen(false)} className="block">
                       <div className="p-4 rounded-xl bg-bg-hover border border-bg-border hover:border-purple-500/30 transition-colors">
                         <div className="flex items-start justify-between gap-2 mb-2">
                           <p className="text-sm font-medium text-white truncate flex-1">{item.description}</p>
