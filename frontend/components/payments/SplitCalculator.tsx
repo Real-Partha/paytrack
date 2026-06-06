@@ -204,13 +204,18 @@ export default function SplitCalculator({ total, people, value, onChange }: Prop
             </div>
           )}
           {mode === "custom" && (
-            <div className={cn(
-              "flex justify-between text-xs border-t border-bg-border pt-1.5",
-            )}>
-              <span className="text-gray-400">Unassigned</span>
-              <span className={cn("font-medium", Math.abs(remaining) < 0.01 ? "text-emerald-400" : "text-orange-400")}>
-                {formatCurrency(remaining)}
-              </span>
+            <div className="border-t border-bg-border pt-1.5 space-y-0.5">
+              <div className="flex justify-between text-xs">
+                <span className={cn("font-medium", remaining < -0.01 ? "text-red-400" : "text-violet-300")}>
+                  Your share
+                </span>
+                <span className={cn("font-medium", remaining < -0.01 ? "text-red-400" : "text-violet-300")}>
+                  {formatCurrency(Math.max(remaining, 0))}
+                </span>
+              </div>
+              {remaining < -0.01 && (
+                <p className="text-[10px] text-red-400">Splits exceed total by {formatCurrency(Math.abs(remaining))}</p>
+              )}
             </div>
           )}
         </div>
