@@ -95,6 +95,7 @@ def _build_trip_out(t: models.Trip, current_user_id: int, db: Session) -> schema
 
     total = sum(p.amount for p in t.payments)
     members = [_build_member_out(m, current_user_id, t.owner_id or 0, db) for m in t.members]
+    owner_person_id = _get_or_create_canonical(t.owner, db).id if t.owner else 0
 
     return schemas.TripOut(
         id=t.id,
@@ -111,6 +112,7 @@ def _build_trip_out(t: models.Trip, current_user_id: int, db: Session) -> schema
         simplify_splits=t.simplify_splits or False,
         owner_name=t.owner.display_name if t.owner else "",
         owner_id=t.owner_id or 0,
+        owner_person_id=owner_person_id,
         owner_avatar_color=t.owner.avatar_color if t.owner else "#7c3aed",
         my_invitation_status=my_invitation_status,
         my_spend=_compute_my_spend(t, current_user_id, db),

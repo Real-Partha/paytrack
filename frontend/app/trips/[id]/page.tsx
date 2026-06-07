@@ -572,7 +572,7 @@ export default function TripDetail() {
         <GlassCard>
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-semibold text-white text-sm">Trip Expenses</h2>
-            <Link to="/payments/new">
+            <Link to={`/payments/new?trip=${id}`}>
               <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 text-xs font-medium transition-all">
                 <Plus size={12} /> Add expense
               </button>

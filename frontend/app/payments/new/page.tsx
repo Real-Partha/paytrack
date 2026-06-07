@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
 import {
@@ -27,6 +27,7 @@ interface FormData {
 
 export default function NewPayment() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { user: authUser } = useAuth();
   const [categories, setCategories] = useState<Category[]>([]);
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
@@ -38,24 +39,34 @@ export default function NewPayment() {
   const [splitIncludeMe, setSplitIncludeMe] = useState(false);
 
   const selectedTrip = trips.find((t) => t.id === selectedTripId) ?? null;
-  // Build split people from trip members, excluding the current user (payer).
-  // The payer is represented by the "You (me)" toggle in SplitCalculator, not a
-  // person entry — so including them in the list would create a duplicate.
+  // Build split people from trip members plus the trip owner (the owner has no
+  // TripMember row of their own), excluding the current user (payer) — the payer
+  // is represented by the "You (me)" toggle in SplitCalculator, not a person entry.
   const splitPeople: Person[] = selectedTrip
-    ? selectedTrip.members
-        .filter((m) => m.linked_user_id !== authUser?.id)
-        .map((m) => {
-          const found = people.find((p) => p.id === m.person_id);
+    ? (() => {
+        const resolve = (personId: number, name: string, avatarColor: string): Person => {
+          const found = people.find((p) => p.id === personId);
           if (found) return found;
           return {
-            id: m.person_id,
-            name: m.person_name,
-            avatar_color: m.person_avatar_color,
+            id: personId,
+            name,
+            avatar_color: avatarColor,
             total_owed: 0,
             is_canonical: true,
             created_at: "",
           } as Person;
-        })
+        };
+
+        const result: Person[] = [];
+        if (selectedTrip.owner_id !== authUser?.id && selectedTrip.owner_person_id) {
+          result.push(resolve(selectedTrip.owner_person_id, selectedTrip.owner_name, selectedTrip.owner_avatar_color));
+        }
+        for (const m of selectedTrip.members) {
+          if (m.linked_user_id === authUser?.id) continue;
+          result.push(resolve(m.person_id, m.person_name, m.person_avatar_color));
+        }
+        return result;
+      })()
     : people;
   const [saving, setSaving] = useState(false);
 
@@ -86,7 +97,14 @@ export default function NewPayment() {
       setMethods(m);
       setPeople(p);
       setTrips(t);
+
+      const tripParam = searchParams.get("trip");
+      if (tripParam) {
+        const tripId = Number(tripParam);
+        if (t.some((trip) => trip.id === tripId)) setSelectedTripId(tripId);
+      }
     });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function handleImageChange(e: React.ChangeEvent<HTMLInputElement>) {

@@ -133,6 +133,7 @@ export interface Trip {
   simplify_splits: boolean;
   owner_name: string;
   owner_id: number;
+  owner_person_id: number;
   owner_avatar_color: string;
   my_invitation_status?: string | null;
   my_spend: number;
