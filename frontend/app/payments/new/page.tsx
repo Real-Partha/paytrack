@@ -146,7 +146,12 @@ export default function NewPayment() {
       }
 
       toast.success("Payment added!");
-      navigate(`/payments/${payment.id}`);
+      const tripParam = searchParams.get("trip");
+      if (tripParam) {
+        navigate(`/trips/${tripParam}`);
+      } else {
+        navigate(`/payments/${payment.id}`);
+      }
     } catch {
       toast.error("Failed to save payment");
     } finally {

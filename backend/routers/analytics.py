@@ -6,6 +6,7 @@ from sqlalchemy import func, cast, Date
 from database import get_db, DATABASE_URL
 import models, schemas
 from dependencies import get_current_user
+from routers.auth import _get_or_create_canonical_person
 
 _IS_PG = DATABASE_URL.startswith("postgresql")
 
@@ -71,6 +72,38 @@ def overview(
         or 0.0
     )
 
+    # My net spend this month = what I paid - what others owe me (from my payments)
+    # + what I owe others (from their payments), all scoped to this month.
+    others_owe_me_this = (
+        db.query(func.sum(models.PaymentSplit.amount))
+        .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
+        .filter(
+            models.PaymentSplit.is_settled == False,
+            models.Payment.owner_id == current_user.id,
+            models.Payment.date >= start_this,
+            models.Payment.date < now,
+        )
+        .scalar()
+        or 0.0
+    )
+
+    my_canonical = _get_or_create_canonical_person(current_user, db)
+    i_owe_others_this = (
+        db.query(func.sum(models.PaymentSplit.amount))
+        .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
+        .filter(
+            models.PaymentSplit.person_id == my_canonical.id,
+            models.PaymentSplit.is_settled == False,
+            models.Payment.owner_id != current_user.id,
+            models.Payment.date >= start_this,
+            models.Payment.date < now,
+        )
+        .scalar()
+        or 0.0
+    )
+
+    net_spend_this_month = total_this - others_owe_me_this + i_owe_others_this
+
     return schemas.OverviewStats(
         total_this_month=total_this,
         total_last_month=total_last,
@@ -78,6 +111,7 @@ def overview(
         payments_this_month=payments_this_month,
         largest_payment=largest,
         total_all_time=total_all,
+        net_spend_this_month=net_spend_this_month,
     )
 
 

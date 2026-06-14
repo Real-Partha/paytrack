@@ -333,7 +333,7 @@ export default function PeoplePage() {
     finally { setRemovingId(null); }
   }
 
-  const totalOwed = people.reduce((s, p) => s + p.total_owed, 0);
+  const netTotal = people.reduce((s, p) => s + p.net_balance, 0);
   const filteredCountries = countrySearch
     ? COUNTRY_CODES.filter((c) => c.name.toLowerCase().includes(countrySearch.toLowerCase()) || c.code.includes(countrySearch))
     : COUNTRY_CODES;
@@ -343,7 +343,11 @@ export default function PeoplePage() {
     <div className="p-6 lg:p-8">
       <PageHeader
         title="People"
-        subtitle={`${people.length} contacts · ${formatCurrency(totalOwed)} owed to you`}
+        subtitle={
+          netTotal >= 0
+            ? `${people.length} contacts · ${formatCurrency(netTotal)} owed to you`
+            : `${people.length} contacts · ${formatCurrency(Math.abs(netTotal))} you owe overall`
+        }
         action={
           <div className="flex gap-2">
             <Button variant="secondary" icon={<ShieldCheck size={15} />} onClick={() => setAddContactOpen(true)}>
@@ -443,10 +447,15 @@ export default function PeoplePage() {
                   </div>
                 )}
 
-                {person.total_owed > 0 ? (
+                {person.net_balance > 0.01 ? (
                   <div className="mt-4 p-3 rounded-xl bg-orange-500/10 border border-orange-500/20">
                     <p className="text-xs text-orange-400/80 font-medium">Owes you</p>
-                    <p className="text-lg font-bold text-orange-400">{formatCurrency(person.total_owed)}</p>
+                    <p className="text-lg font-bold text-orange-400">{formatCurrency(person.net_balance)}</p>
+                  </div>
+                ) : person.net_balance < -0.01 ? (
+                  <div className="mt-4 p-3 rounded-xl bg-red-500/10 border border-red-500/20">
+                    <p className="text-xs text-red-400/80 font-medium">You owe</p>
+                    <p className="text-lg font-bold text-red-400">{formatCurrency(Math.abs(person.net_balance))}</p>
                   </div>
                 ) : (
                   <div className="mt-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">

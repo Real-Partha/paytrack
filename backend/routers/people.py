@@ -5,6 +5,7 @@ from typing import List, Optional
 from database import get_db
 import models, schemas
 from dependencies import get_current_user
+from routers.auth import _get_or_create_canonical_person
 
 router = APIRouter(prefix="/api/people", tags=["people"])
 
@@ -29,8 +30,25 @@ def _person_out(person: models.Person, current_user: models.User, db: Session) -
         .scalar()
         or 0.0
     )
+    i_owe = 0.0
+    if person.canonical_for_user_id:
+        my_person = _get_or_create_canonical_person(current_user, db)
+        i_owe = (
+            db.query(func.sum(models.PaymentSplit.amount))
+            .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
+            .filter(
+                models.PaymentSplit.person_id == my_person.id,
+                models.PaymentSplit.is_settled == False,
+                models.Payment.owner_id == person.canonical_for_user_id,
+            )
+            .scalar()
+            or 0.0
+        )
+
     data = schemas.PersonOut.model_validate(person)
     data.total_owed = total_owed
+    data.i_owe = i_owe
+    data.net_balance = total_owed - i_owe
     data.is_canonical = person.is_canonical
     data.canonical_for_user_id = person.canonical_for_user_id
     data.nickname = _viewer_nickname(person.id, current_user.id, db)

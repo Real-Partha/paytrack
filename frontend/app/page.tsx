@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  IndianRupee, Users, TrendingUp,
+  IndianRupee, Users, Wallet,
   ArrowRight, Plus, CreditCard,
 } from "lucide-react";
 import StatCard from "@/components/dashboard/StatCard";
@@ -96,12 +96,12 @@ export default function Dashboard() {
           subtitle="This month"
         />
         <StatCard
-          title="All Time"
-          value={stats?.total_all_time ?? 0}
+          title="My Net Spend"
+          value={stats?.net_spend_this_month ?? 0}
           isCurrency
-          icon={<TrendingUp size={20} />}
+          icon={<Wallet size={20} />}
           gradient="from-emerald-500 to-teal-600"
-          subtitle="Total tracked"
+          subtitle="This month, after splits"
         />
       </div>
 

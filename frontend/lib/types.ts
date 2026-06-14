@@ -20,6 +20,8 @@ export interface Person {
   is_canonical: boolean;
   canonical_for_user_id?: number | null;
   nickname?: string | null;
+  i_owe: number;
+  net_balance: number;
 }
 
 export interface PaymentMethod {
@@ -174,6 +176,7 @@ export interface OverviewStats {
   payments_this_month: number;
   largest_payment: number;
   total_all_time: number;
+  net_spend_this_month: number;
 }
 
 export interface CategorySpend {

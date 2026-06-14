@@ -190,6 +190,27 @@ export default function PersonDetail() {
           </div>
         </div>
 
+        {/* Net balance — accounts for what the current user also owes this person */}
+        {Math.abs(person.net_balance) > 0.01 && (
+          <div className={`mt-4 rounded-xl p-4 text-center border ${
+            person.net_balance > 0
+              ? "bg-orange-500/10 border-orange-500/25"
+              : "bg-red-500/10 border-red-500/25"
+          }`}>
+            <p className="text-xs text-gray-500 mb-1">
+              {person.net_balance > 0 ? "Net: Owes You" : "Net: You Owe"}
+            </p>
+            <p className={`text-2xl font-bold ${person.net_balance > 0 ? "text-orange-400" : "text-red-400"}`}>
+              {formatCurrency(Math.abs(person.net_balance))}
+            </p>
+            {person.i_owe > 0 && (
+              <p className="text-[11px] text-gray-500 mt-1">
+                (You owe them {formatCurrency(person.i_owe)} from their payments)
+              </p>
+            )}
+          </div>
+        )}
+
         {totalUnsettled > 0 && (
           <Button variant="primary" className="w-full mt-4" onClick={settleAll} icon={<Check size={15} />}>
             Settle All ({formatCurrency(totalUnsettled)})

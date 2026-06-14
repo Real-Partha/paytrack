@@ -95,7 +95,9 @@ class PersonUpdate(BaseModel):
 class PersonOut(PersonBase):
     id: int
     created_at: datetime
-    total_owed: Optional[float] = 0.0
+    total_owed: Optional[float] = 0.0  # what this person owes the current user (unsettled)
+    i_owe: Optional[float] = 0.0  # what the current user owes this person (unsettled)
+    net_balance: Optional[float] = 0.0  # total_owed - i_owe; positive = they owe you, negative = you owe them
     linked_user_id: Optional[int] = None
     linked_user: Optional[UserPublicOut] = None
     is_canonical: bool = False
@@ -351,6 +353,7 @@ class OverviewStats(BaseModel):
     payments_this_month: int
     largest_payment: float
     total_all_time: float
+    net_spend_this_month: float = 0.0  # my spending this month - what others owe me + what I owe others
 
 
 class CategorySpend(BaseModel):
