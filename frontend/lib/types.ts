@@ -53,6 +53,8 @@ export interface Split {
   person_name: string;
   person_avatar_color: string;
   amount: number;
+  settled_amount: number;
+  remaining: number;
   is_settled: boolean;
   settled_at?: string;
   notes?: string;

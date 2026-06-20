@@ -375,16 +375,17 @@ def get_settlements(
     for payment in split_payments:
         p_name = payer_name(payment)
         for split in payment.splits:
-            if split.is_settled:
+            remainder = round(split.amount - (split.settled_amount or 0.0), 2)
+            if remainder < 0.01:
                 continue
             d_name = persons[split.person_id].name if split.person_id in persons else "Unknown"
             if d_name == p_name:
                 continue
             basic.append(schemas.SettlementTransaction(
-                from_name=d_name, to_name=p_name, amount=round(split.amount, 2)
+                from_name=d_name, to_name=p_name, amount=remainder
             ))
-            net[d_name] = net.get(d_name, 0.0) - split.amount
-            net[p_name] = net.get(p_name, 0.0) + split.amount
+            net[d_name] = net.get(d_name, 0.0) - remainder
+            net[p_name] = net.get(p_name, 0.0) + remainder
 
     if not basic:
         return schemas.TripSettlementsOut(has_splits=True, basic=[], simplified=[], net_balances=[])
@@ -511,13 +512,14 @@ def get_member_spend(
         if not payment.is_split or not payment.splits:
             continue
         for split in payment.splits:
-            if split.is_settled:
+            remainder = round(split.amount - (split.settled_amount or 0.0), 2)
+            if remainder < 0.01:
                 continue
             d_name = person_name_map.get(split.person_id, "Unknown")
             if d_name == p_name:
                 continue
-            net[d_name] = net.get(d_name, 0.0) - split.amount
-            net[p_name] = net.get(p_name, 0.0) + split.amount
+            net[d_name] = net.get(d_name, 0.0) - remainder
+            net[p_name] = net.get(p_name, 0.0) + remainder
 
     all_names = set(paid_map.keys()) | set(net.keys())
     items = sorted(

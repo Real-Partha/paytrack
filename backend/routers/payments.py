@@ -52,6 +52,8 @@ def _build_payment_out(p: models.Payment, current_user_id: Optional[int] = None)
                 person_name=s.person.name,
                 person_avatar_color=s.person.avatar_color,
                 amount=s.amount,
+                settled_amount=s.settled_amount or 0.0,
+                remaining=round(s.amount - (s.settled_amount or 0.0), 2),
                 is_settled=s.is_settled,
                 settled_at=s.settled_at,
                 notes=s.notes,
@@ -406,6 +408,7 @@ def settle_split(
     if not split:
         raise HTTPException(404, "Split not found")
     split.is_settled = body.is_settled
+    split.settled_amount = split.amount if body.is_settled else 0.0
     split.settled_at = datetime.utcnow() if body.is_settled else None
     db.commit()
     db.refresh(split)
@@ -416,6 +419,8 @@ def settle_split(
         person_name=split.person.name,
         person_avatar_color=split.person.avatar_color,
         amount=split.amount,
+        settled_amount=split.settled_amount or 0.0,
+        remaining=round(split.amount - (split.settled_amount or 0.0), 2),
         is_settled=split.is_settled,
         settled_at=split.settled_at,
         notes=split.notes,

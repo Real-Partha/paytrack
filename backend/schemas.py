@@ -186,6 +186,8 @@ class SplitOut(BaseModel):
     person_name: str
     person_avatar_color: str
     amount: float
+    settled_amount: float = 0.0
+    remaining: float = 0.0
     is_settled: bool
     settled_at: Optional[datetime] = None
     notes: Optional[str] = None

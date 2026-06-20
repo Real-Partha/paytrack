@@ -37,8 +37,10 @@ def overview(
     total_this = month_total(start_this, now)
     total_last = month_total(start_last, start_this)
 
+    _remainder = models.PaymentSplit.amount - models.PaymentSplit.settled_amount
+
     pending_owed = (
-        db.query(func.sum(models.PaymentSplit.amount))
+        db.query(func.sum(_remainder))
         .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
         .filter(
             models.PaymentSplit.is_settled == False,
@@ -75,7 +77,7 @@ def overview(
     # My net spend this month = what I paid - what others owe me (from my payments)
     # + what I owe others (from their payments), all scoped to this month.
     others_owe_me_this = (
-        db.query(func.sum(models.PaymentSplit.amount))
+        db.query(func.sum(_remainder))
         .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
         .filter(
             models.PaymentSplit.is_settled == False,
@@ -89,7 +91,7 @@ def overview(
 
     my_canonical = _get_or_create_canonical_person(current_user, db)
     i_owe_others_this = (
-        db.query(func.sum(models.PaymentSplit.amount))
+        db.query(func.sum(_remainder))
         .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
         .filter(
             models.PaymentSplit.person_id == my_canonical.id,
@@ -105,7 +107,7 @@ def overview(
     net_spend_this_month = total_this - others_owe_me_this + i_owe_others_this
 
     total_i_owe = (
-        db.query(func.sum(models.PaymentSplit.amount))
+        db.query(func.sum(_remainder))
         .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
         .filter(
             models.PaymentSplit.person_id == my_canonical.id,
@@ -259,10 +261,11 @@ def people_owed(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    _rem = models.PaymentSplit.amount - models.PaymentSplit.settled_amount
     rows = (
         db.query(
             models.PaymentSplit.person_id,
-            func.sum(models.PaymentSplit.amount).label("total"),
+            func.sum(_rem).label("total"),
             func.count(models.PaymentSplit.id).label("cnt"),
         )
         .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
@@ -275,6 +278,8 @@ def people_owed(
     )
     result = []
     for row in rows:
+        if row.total < 0.01:
+            continue
         person = db.query(models.Person).filter(models.Person.id == row.person_id).first()
         if person:
             result.append(
@@ -296,10 +301,11 @@ def people_i_owe(
     current_user: models.User = Depends(get_current_user),
 ):
     my_canonical = _get_or_create_canonical_person(current_user, db)
+    _rem = models.PaymentSplit.amount - models.PaymentSplit.settled_amount
     rows = (
         db.query(
             models.Payment.owner_id,
-            func.sum(models.PaymentSplit.amount).label("total"),
+            func.sum(_rem).label("total"),
             func.count(models.PaymentSplit.id).label("cnt"),
         )
         .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
@@ -313,6 +319,8 @@ def people_i_owe(
     )
     result = []
     for row in rows:
+        if row.total < 0.01:
+            continue
         other_user = db.query(models.User).filter(models.User.id == row.owner_id).first()
         if not other_user:
             continue

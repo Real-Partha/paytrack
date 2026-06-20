@@ -19,8 +19,9 @@ def _viewer_nickname(person_id: int, viewer_user_id: int, db: Session) -> Option
 
 
 def _person_out(person: models.Person, current_user: models.User, db: Session) -> schemas.PersonOut:
+    _remainder = models.PaymentSplit.amount - models.PaymentSplit.settled_amount
     total_owed = (
-        db.query(func.sum(models.PaymentSplit.amount))
+        db.query(func.sum(_remainder))
         .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
         .filter(
             models.PaymentSplit.person_id == person.id,
@@ -34,7 +35,7 @@ def _person_out(person: models.Person, current_user: models.User, db: Session) -
     if person.canonical_for_user_id:
         my_person = _get_or_create_canonical_person(current_user, db)
         i_owe = (
-            db.query(func.sum(models.PaymentSplit.amount))
+            db.query(func.sum(_remainder))
             .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
             .filter(
                 models.PaymentSplit.person_id == my_person.id,
@@ -357,6 +358,8 @@ def get_person_splits(
             person_name=s.person.name,
             person_avatar_color=s.person.avatar_color,
             amount=s.amount,
+            settled_amount=s.settled_amount or 0.0,
+            remaining=round(s.amount - (s.settled_amount or 0.0), 2),
             is_settled=s.is_settled,
             settled_at=s.settled_at,
             notes=s.notes,

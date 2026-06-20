@@ -214,7 +214,7 @@ export default function PaymentsPage() {
                       <p className="text-lg font-bold text-white tabular">{formatCurrency(p.amount)}</p>
                       {!p.paid_by_me && p.splits.length > 0 && (
                         <p className="text-[10px] text-red-400 font-medium">
-                          You owe {formatCurrency(p.splits.reduce((s, sp) => s + sp.amount, 0))}
+                          You owe {formatCurrency(p.splits.reduce((s, sp) => s + sp.remaining, 0))}
                         </p>
                       )}
                     </div>
@@ -234,11 +234,15 @@ export default function PaymentsPage() {
                     {p.splits.map((s) => (
                       <div
                         key={s.id}
-                        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs ${s.is_settled ? "bg-emerald-500/10 text-emerald-400" : "bg-orange-500/10 text-orange-400"}`}
+                        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs ${
+                          s.is_settled ? "bg-emerald-500/10 text-emerald-400"
+                          : s.settled_amount > 0.01 ? "bg-blue-500/10 text-blue-400"
+                          : "bg-orange-500/10 text-orange-400"
+                        }`}
                       >
                         <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: s.person_avatar_color }} />
                         {s.person_name} · {formatCurrency(s.amount)}
-                        {s.is_settled && " ✓"}
+                        {s.is_settled ? " ✓" : s.settled_amount > 0.01 ? ` (${formatCurrency(s.remaining)} left)` : ""}
                       </div>
                     ))}
                   </div>

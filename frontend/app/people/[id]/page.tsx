@@ -258,13 +258,13 @@ export default function PersonDetail() {
   if (!person) return null;
 
   const filtered = splits.filter((s) => {
-    if (filter === "unsettled") return !s.is_settled;
+    if (filter === "unsettled") return s.remaining > 0.01;
     if (filter === "settled") return s.is_settled;
     return true;
   });
 
-  const totalUnsettled = splits.filter((s) => !s.is_settled).reduce((a, s) => a + s.amount, 0);
-  const totalSettled = splits.filter((s) => s.is_settled).reduce((a, s) => a + s.amount, 0);
+  const totalUnsettled = splits.reduce((a, s) => a + s.remaining, 0);
+  const totalSettled = splits.reduce((a, s) => a + s.settled_amount, 0);
 
   return (
     <div className="p-6 lg:p-8 max-w-2xl mx-auto">
@@ -452,9 +452,18 @@ export default function PersonDetail() {
                       <p className={`text-base font-bold tabular ${split.is_settled ? "text-emerald-400" : "text-white"}`}>
                         {formatCurrency(split.amount)}
                       </p>
-                      <Badge color={split.is_settled ? "#10b981" : "#f59e0b"} className="text-[10px]">
-                        {split.is_settled ? "Settled" : "Pending"}
-                      </Badge>
+                      {split.is_settled ? (
+                        <Badge color="#10b981" className="text-[10px]">Settled</Badge>
+                      ) : split.settled_amount > 0.01 ? (
+                        <div>
+                          <Badge color="#3b82f6" className="text-[10px]">Partial</Badge>
+                          <p className="text-[10px] text-gray-500 mt-0.5">
+                            {formatCurrency(split.remaining)} left
+                          </p>
+                        </div>
+                      ) : (
+                        <Badge color="#f59e0b" className="text-[10px]">Pending</Badge>
+                      )}
                     </div>
                     {/* Per-split settle toggle only for local (non-PayTrack) contacts */}
                     {!isCanonical && (

@@ -77,6 +77,12 @@ def _migrate():
                         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
                     )
                 """))
+
+            # Partial settlement support
+            split_cols = _cols("payment_splits")
+            if "settled_amount" not in split_cols:
+                conn.execute(text("ALTER TABLE payment_splits ADD COLUMN settled_amount REAL NOT NULL DEFAULT 0.0"))
+                conn.execute(text("UPDATE payment_splits SET settled_amount = amount WHERE is_settled = 1"))
         else:
             # PostgreSQL — IF NOT EXISTS is safe to run on every startup
             conn.execute(text("ALTER TABLE payments ADD COLUMN IF NOT EXISTS bill_content BYTEA"))
@@ -108,6 +114,10 @@ def _migrate():
                     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
                 )
             """))
+
+            # Partial settlement support
+            conn.execute(text("ALTER TABLE payment_splits ADD COLUMN IF NOT EXISTS settled_amount DOUBLE PRECISION NOT NULL DEFAULT 0.0"))
+            conn.execute(text("UPDATE payment_splits SET settled_amount = amount WHERE is_settled = TRUE AND settled_amount = 0"))
         conn.commit()
 
 

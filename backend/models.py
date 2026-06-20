@@ -173,6 +173,7 @@ class PaymentSplit(Base):
     payment_id = Column(Integer, ForeignKey("payments.id"), nullable=False)
     person_id = Column(Integer, ForeignKey("people.id"), nullable=False)
     amount = Column(Float, nullable=False)
+    settled_amount = Column(Float, default=0.0, nullable=False)
     is_settled = Column(Boolean, default=False)
     settled_at = Column(DateTime(timezone=True), nullable=True)
     notes = Column(Text, nullable=True)
