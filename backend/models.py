@@ -180,3 +180,16 @@ class PaymentSplit(Base):
 
     payment = relationship("Payment", back_populates="splits")
     person = relationship("Person", back_populates="splits")
+
+
+class Settlement(Base):
+    __tablename__ = "settlements"
+    id = Column(Integer, primary_key=True, index=True)
+    from_user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    to_user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    amount = Column(Float, nullable=False)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    from_user = relationship("User", foreign_keys=[from_user_id])
+    to_user = relationship("User", foreign_keys=[to_user_id])

@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { ArrowLeft, Check, CreditCard, IndianRupee, ShieldCheck, Tag, Pencil, X, Loader2 } from "lucide-react";
+import { ArrowLeft, Check, CreditCard, IndianRupee, ShieldCheck, Tag, Pencil, X, Loader2, Handshake } from "lucide-react";
 import GlassCard from "@/components/ui/GlassCard";
 import Loader from "@/components/ui/Loader";
 import Avatar from "@/components/ui/Avatar";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
-import { peopleApi, paymentsApi } from "@/lib/api";
-import type { Person, Split } from "@/lib/types";
+import Modal from "@/components/ui/Modal";
+import Input from "@/components/ui/Input";
+import { peopleApi, paymentsApi, settlementsApi } from "@/lib/api";
+import type { Person, Split, Settlement } from "@/lib/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import toast from "react-hot-toast";
+import { useAuth } from "@/lib/auth";
 
 function NicknameField({ person, onSaved }: { person: Person; onSaved: (p: Person) => void }) {
   const [editing, setEditing] = useState(false);
@@ -71,13 +74,138 @@ function NicknameField({ person, onSaved }: { person: Person; onSaved: (p: Perso
   );
 }
 
+function SettlementModal({
+  person,
+  onClose,
+  onSettled,
+}: {
+  person: Person;
+  onClose: () => void;
+  onSettled: () => void;
+}) {
+  const [amount, setAmount] = useState("");
+  const [direction, setDirection] = useState<"i_paid" | "they_paid">(
+    person.net_balance < 0 ? "i_paid" : "they_paid"
+  );
+  const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const suggestedAmount = Math.abs(person.net_balance);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const amt = parseFloat(amount);
+    if (!amt || amt <= 0) { toast.error("Enter a valid amount"); return; }
+    setSaving(true);
+    try {
+      const result = await settlementsApi.create({
+        person_id: person.id,
+        amount: amt,
+        direction,
+        notes: notes.trim() || undefined,
+      });
+      toast.success(`Settlement recorded! ${result.splits_settled} split(s) auto-settled.`);
+      onSettled();
+      onClose();
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      toast.error(msg || "Failed to record settlement");
+    } finally { setSaving(false); }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="p-6 space-y-5">
+      <div className="flex items-center gap-3 p-3 rounded-xl bg-bg-hover">
+        <Avatar name={person.name} color={person.avatar_color} size="sm" />
+        <div>
+          <p className="text-sm font-medium text-white">{person.name}</p>
+          {Math.abs(person.net_balance) > 0.01 && (
+            <p className="text-xs text-gray-500">
+              Net: {person.net_balance > 0
+                ? `They owe you ${formatCurrency(person.net_balance)}`
+                : `You owe ${formatCurrency(Math.abs(person.net_balance))}`}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <p className="text-xs font-medium text-gray-400 uppercase tracking-wider">Direction</p>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setDirection("i_paid")}
+            className={`py-2.5 rounded-xl text-sm font-medium transition-all border ${
+              direction === "i_paid"
+                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400"
+                : "bg-bg-hover border-bg-border text-gray-400 hover:text-white"
+            }`}
+          >
+            I paid {person.name.split(" ")[0]}
+          </button>
+          <button
+            type="button"
+            onClick={() => setDirection("they_paid")}
+            className={`py-2.5 rounded-xl text-sm font-medium transition-all border ${
+              direction === "they_paid"
+                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400"
+                : "bg-bg-hover border-bg-border text-gray-400 hover:text-white"
+            }`}
+          >
+            {person.name.split(" ")[0]} paid me
+          </button>
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Input
+          label="Amount"
+          type="number"
+          step="0.01"
+          min="0.01"
+          value={amount}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setAmount(e.target.value)}
+          placeholder="0.00"
+        />
+        {suggestedAmount > 0.01 && (
+          <button
+            type="button"
+            onClick={() => setAmount(suggestedAmount.toFixed(2))}
+            className="text-xs text-purple-400 hover:text-purple-300 transition-colors"
+          >
+            Use net balance: {formatCurrency(suggestedAmount)}
+          </button>
+        )}
+      </div>
+
+      <Input
+        label="Notes (optional)"
+        value={notes}
+        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setNotes(e.target.value)}
+        placeholder="e.g. UPI transfer, Cash"
+      />
+
+      <div className="flex gap-3 pt-2">
+        <Button type="button" variant="secondary" className="flex-1" onClick={onClose}>Cancel</Button>
+        <Button type="submit" loading={saving} className="flex-1">Record Settlement</Button>
+      </div>
+    </form>
+  );
+}
+
 export default function PersonDetail() {
   const { id } = useParams() as { id: string };
+  const { user: authUser } = useAuth();
   const [person, setPerson] = useState<Person | null>(null);
   const [splits, setSplits] = useState<Split[]>([]);
+  const [settlements, setSettlements] = useState<Settlement[]>([]);
   const [loading, setLoading] = useState(true);
   const [settlingId, setSettlingId] = useState<number | null>(null);
   const [filter, setFilter] = useState<"all" | "unsettled" | "settled">("unsettled");
+  const [settlementModalOpen, setSettlementModalOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"splits" | "settlements">("splits");
+
+  const isCanonical = person?.is_canonical ?? false;
 
   const load = async () => {
     const [p, s] = await Promise.all([
@@ -86,6 +214,14 @@ export default function PersonDetail() {
     ]);
     setPerson(p);
     setSplits(s);
+
+    if (p.is_canonical && p.canonical_for_user_id) {
+      try {
+        const stl = await settlementsApi.list({ person_id: p.id });
+        setSettlements(stl);
+      } catch { setSettlements([]); }
+    }
+
     setLoading(false);
   };
 
@@ -190,7 +326,7 @@ export default function PersonDetail() {
           </div>
         </div>
 
-        {/* Net balance — accounts for what the current user also owes this person */}
+        {/* Net balance */}
         {Math.abs(person.net_balance) > 0.01 && (
           <div className={`mt-4 rounded-xl p-4 text-center border ${
             person.net_balance > 0
@@ -211,92 +347,201 @@ export default function PersonDetail() {
           </div>
         )}
 
-        {totalUnsettled > 0 && (
-          <Button variant="primary" className="w-full mt-4" onClick={settleAll} icon={<Check size={15} />}>
-            Settle All ({formatCurrency(totalUnsettled)})
-          </Button>
-        )}
+        {/* Actions */}
+        <div className="flex gap-3 mt-4">
+          {isCanonical ? (
+            <Button
+              variant="primary"
+              className="w-full"
+              onClick={() => setSettlementModalOpen(true)}
+              icon={<Handshake size={15} />}
+            >
+              Record Settlement
+            </Button>
+          ) : (
+            totalUnsettled > 0 && (
+              <Button variant="primary" className="w-full" onClick={settleAll} icon={<Check size={15} />}>
+                Settle All ({formatCurrency(totalUnsettled)})
+              </Button>
+            )
+          )}
+        </div>
       </GlassCard>
 
-      {/* Filter tabs */}
-      <div className="flex gap-2 mb-5">
-        {(["unsettled", "settled", "all"] as const).map((f) => (
+      {/* Tab switcher for canonical persons */}
+      {isCanonical && (
+        <div className="flex gap-2 mb-5">
           <button
-            key={f}
-            onClick={() => setFilter(f)}
-            className={`px-4 py-2 rounded-xl text-xs font-medium capitalize transition-all ${
-              filter === f
+            onClick={() => setActiveTab("splits")}
+            className={`px-4 py-2 rounded-xl text-xs font-medium transition-all ${
+              activeTab === "splits"
                 ? "bg-purple-600/20 text-purple-300 border border-purple-500/40"
                 : "bg-bg-card text-gray-400 border border-bg-border hover:text-white"
             }`}
           >
-            {f === "unsettled" ? `Pending (${splits.filter((s) => !s.is_settled).length})` :
-             f === "settled" ? `Settled (${splits.filter((s) => s.is_settled).length})` :
-             `All (${splits.length})`}
+            Split History ({splits.length})
           </button>
-        ))}
-      </div>
-
-      {/* Splits list */}
-      {filtered.length === 0 ? (
-        <div className="text-center py-16">
-          <CreditCard size={40} className="mx-auto text-gray-700 mb-3" />
-          <p className="text-gray-500 text-sm">
-            {filter === "unsettled" ? "No pending payments!" : "No records found"}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {filtered.map((split) => (
-            <div
-              key={split.id}
-              className={`glass rounded-2xl p-4 flex items-center gap-4 transition-all ${
-                split.is_settled ? "opacity-60" : ""
-              }`}
-            >
-              <Link to={`/payments/${split.payment_id}`} className="flex-1 flex items-center gap-4 hover:opacity-80">
-                <div
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                    split.is_settled ? "bg-emerald-500/10" : "bg-orange-500/10"
-                  }`}
-                >
-                  <IndianRupee size={16} className={split.is_settled ? "text-emerald-400" : "text-orange-400"} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-white">Payment #{split.payment_id}</p>
-                  <p className="text-xs text-gray-500">{formatDate(split.created_at)}</p>
-                  {split.notes && <p className="text-xs text-gray-600 truncate">{split.notes}</p>}
-                </div>
-              </Link>
-              <div className="flex items-center gap-3 flex-shrink-0">
-                <div className="text-right">
-                  <p className={`text-base font-bold tabular ${split.is_settled ? "text-emerald-400" : "text-white"}`}>
-                    {formatCurrency(split.amount)}
-                  </p>
-                  <Badge color={split.is_settled ? "#10b981" : "#f59e0b"} className="text-[10px]">
-                    {split.is_settled ? "Settled" : "Pending"}
-                  </Badge>
-                </div>
-                <button
-                  onClick={() => toggleSettle(split)}
-                  disabled={settlingId === split.id}
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all ${
-                    split.is_settled
-                      ? "bg-emerald-500/20 text-emerald-400 hover:bg-red-500/20 hover:text-red-400"
-                      : "bg-bg-hover text-gray-500 hover:bg-emerald-500/20 hover:text-emerald-400 border border-bg-border"
-                  }`}
-                >
-                  {settlingId === split.id ? (
-                    <Loader size="xs" />
-                  ) : (
-                    <Check size={14} />
-                  )}
-                </button>
-              </div>
-            </div>
-          ))}
+          <button
+            onClick={() => setActiveTab("settlements")}
+            className={`px-4 py-2 rounded-xl text-xs font-medium transition-all ${
+              activeTab === "settlements"
+                ? "bg-purple-600/20 text-purple-300 border border-purple-500/40"
+                : "bg-bg-card text-gray-400 border border-bg-border hover:text-white"
+            }`}
+          >
+            Settlements ({settlements.length})
+          </button>
         </div>
       )}
+
+      {/* Splits tab (or main view for local contacts) */}
+      {(!isCanonical || activeTab === "splits") && (
+        <>
+          {/* Filter tabs */}
+          <div className="flex gap-2 mb-5">
+            {(["unsettled", "settled", "all"] as const).map((f) => (
+              <button
+                key={f}
+                onClick={() => setFilter(f)}
+                className={`px-4 py-2 rounded-xl text-xs font-medium capitalize transition-all ${
+                  filter === f
+                    ? "bg-purple-600/20 text-purple-300 border border-purple-500/40"
+                    : "bg-bg-card text-gray-400 border border-bg-border hover:text-white"
+                }`}
+              >
+                {f === "unsettled" ? `Pending (${splits.filter((s) => !s.is_settled).length})` :
+                 f === "settled" ? `Settled (${splits.filter((s) => s.is_settled).length})` :
+                 `All (${splits.length})`}
+              </button>
+            ))}
+          </div>
+
+          {/* Splits list */}
+          {filtered.length === 0 ? (
+            <div className="text-center py-16">
+              <CreditCard size={40} className="mx-auto text-gray-700 mb-3" />
+              <p className="text-gray-500 text-sm">
+                {filter === "unsettled" ? "No pending payments!" : "No records found"}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filtered.map((split) => (
+                <div
+                  key={split.id}
+                  className={`glass rounded-2xl p-4 flex items-center gap-4 transition-all ${
+                    split.is_settled ? "opacity-60" : ""
+                  }`}
+                >
+                  <Link to={`/payments/${split.payment_id}`} className="flex-1 flex items-center gap-4 hover:opacity-80">
+                    <div
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                        split.is_settled ? "bg-emerald-500/10" : "bg-orange-500/10"
+                      }`}
+                    >
+                      <IndianRupee size={16} className={split.is_settled ? "text-emerald-400" : "text-orange-400"} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-white">Payment #{split.payment_id}</p>
+                      <p className="text-xs text-gray-500">{formatDate(split.created_at)}</p>
+                      {split.notes && <p className="text-xs text-gray-600 truncate">{split.notes}</p>}
+                    </div>
+                  </Link>
+                  <div className="flex items-center gap-3 flex-shrink-0">
+                    <div className="text-right">
+                      <p className={`text-base font-bold tabular ${split.is_settled ? "text-emerald-400" : "text-white"}`}>
+                        {formatCurrency(split.amount)}
+                      </p>
+                      <Badge color={split.is_settled ? "#10b981" : "#f59e0b"} className="text-[10px]">
+                        {split.is_settled ? "Settled" : "Pending"}
+                      </Badge>
+                    </div>
+                    {/* Per-split settle toggle only for local (non-PayTrack) contacts */}
+                    {!isCanonical && (
+                      <button
+                        onClick={() => toggleSettle(split)}
+                        disabled={settlingId === split.id}
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all ${
+                          split.is_settled
+                            ? "bg-emerald-500/20 text-emerald-400 hover:bg-red-500/20 hover:text-red-400"
+                            : "bg-bg-hover text-gray-500 hover:bg-emerald-500/20 hover:text-emerald-400 border border-bg-border"
+                        }`}
+                      >
+                        {settlingId === split.id ? (
+                          <Loader size="xs" />
+                        ) : (
+                          <Check size={14} />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Settlements tab (canonical persons only) */}
+      {isCanonical && activeTab === "settlements" && (
+        <>
+          {settlements.length === 0 ? (
+            <div className="text-center py-16">
+              <Handshake size={40} className="mx-auto text-gray-700 mb-3" />
+              <p className="text-gray-500 text-sm">No settlements recorded yet</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                onClick={() => setSettlementModalOpen(true)}
+              >
+                Record first settlement
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {settlements.map((s) => {
+                const iPaid = s.from_user_id === authUser?.id;
+                return (
+                  <div key={s.id} className="glass rounded-2xl p-4 flex items-center gap-4">
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                      iPaid ? "bg-emerald-500/10" : "bg-cyan-500/10"
+                    }`}>
+                      <Handshake size={16} className={iPaid ? "text-emerald-400" : "text-cyan-400"} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-white">
+                        {iPaid ? `You paid ${s.to_user_name}` : `${s.from_user_name} paid you`}
+                      </p>
+                      <p className="text-xs text-gray-500">{formatDate(s.created_at)}</p>
+                      {s.notes && <p className="text-xs text-gray-600 truncate">{s.notes}</p>}
+                    </div>
+                    <div className="text-right flex-shrink-0">
+                      <p className="text-base font-bold text-emerald-400 tabular">
+                        {formatCurrency(s.amount)}
+                      </p>
+                      {s.splits_settled > 0 && (
+                        <p className="text-[10px] text-gray-500">{s.splits_settled} splits settled</p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Settlement Modal */}
+      <Modal open={settlementModalOpen} onClose={() => setSettlementModalOpen(false)} title="Record Settlement">
+        {person && (
+          <SettlementModal
+            person={person}
+            onClose={() => setSettlementModalOpen(false)}
+            onSettled={load}
+          />
+        )}
+      </Modal>
     </div>
   );
 }

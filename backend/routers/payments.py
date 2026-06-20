@@ -118,6 +118,37 @@ def list_payments(
     return [_build_payment_out(p, current_user.id) for p in payments]
 
 
+@router.get("/shared-with-me", response_model=List[schemas.PaymentOut])
+def shared_with_me(
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    from routers.auth import _get_or_create_canonical_person
+    my_canonical = _get_or_create_canonical_person(current_user, db)
+    split_payment_ids = (
+        db.query(models.PaymentSplit.payment_id)
+        .filter(
+            models.PaymentSplit.person_id == my_canonical.id,
+        )
+        .distinct()
+        .subquery()
+    )
+    payments = (
+        db.query(models.Payment)
+        .filter(
+            models.Payment.id.in_(split_payment_ids),
+            models.Payment.owner_id != current_user.id,
+        )
+        .order_by(models.Payment.date.desc())
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
+    return [_build_payment_out(p, current_user.id) for p in payments]
+
+
 @router.post("", response_model=schemas.PaymentOut, status_code=201)
 def create_payment(
     body: schemas.PaymentCreate,

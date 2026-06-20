@@ -350,10 +350,12 @@ class OverviewStats(BaseModel):
     total_this_month: float
     total_last_month: float
     total_pending_owed: float
+    total_i_owe: float = 0.0
+    net_position: float = 0.0
     payments_this_month: int
     largest_payment: float
     total_all_time: float
-    net_spend_this_month: float = 0.0  # my spending this month - what others owe me + what I owe others
+    net_spend_this_month: float = 0.0
 
 
 class CategorySpend(BaseModel):
@@ -412,3 +414,31 @@ class MemberSpendItem(BaseModel):
 class MemberSpendOut(BaseModel):
     items: List[MemberSpendItem] = []
     total_trip_spend: float = 0.0
+
+
+# ── Settlement ───────────────────────────────────────────────────────────────
+class SettlementCreate(BaseModel):
+    person_id: int
+    amount: float
+    direction: str  # "i_paid" | "they_paid"
+    notes: Optional[str] = None
+
+
+class SettlementOut(BaseModel):
+    id: int
+    from_user_id: int
+    from_user_name: str
+    to_user_id: int
+    to_user_name: str
+    amount: float
+    notes: Optional[str] = None
+    splits_settled: int = 0
+    created_at: datetime
+
+
+class PersonIOwe(BaseModel):
+    person_id: int
+    person_name: str
+    person_avatar_color: str
+    total_i_owe: float
+    unsettled_count: int

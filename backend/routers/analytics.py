@@ -104,10 +104,25 @@ def overview(
 
     net_spend_this_month = total_this - others_owe_me_this + i_owe_others_this
 
+    total_i_owe = (
+        db.query(func.sum(models.PaymentSplit.amount))
+        .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
+        .filter(
+            models.PaymentSplit.person_id == my_canonical.id,
+            models.PaymentSplit.is_settled == False,
+            models.Payment.owner_id != current_user.id,
+        )
+        .scalar()
+        or 0.0
+    )
+    net_position = pending_owed - total_i_owe
+
     return schemas.OverviewStats(
         total_this_month=total_this,
         total_last_month=total_last,
         total_pending_owed=pending_owed,
+        total_i_owe=total_i_owe,
+        net_position=net_position,
         payments_this_month=payments_this_month,
         largest_payment=largest,
         total_all_time=total_all,
@@ -272,4 +287,49 @@ def people_owed(
                 )
             )
     result.sort(key=lambda x: x.total_owed, reverse=True)
+    return result
+
+
+@router.get("/people-i-owe", response_model=List[schemas.PersonIOwe])
+def people_i_owe(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    my_canonical = _get_or_create_canonical_person(current_user, db)
+    rows = (
+        db.query(
+            models.Payment.owner_id,
+            func.sum(models.PaymentSplit.amount).label("total"),
+            func.count(models.PaymentSplit.id).label("cnt"),
+        )
+        .join(models.Payment, models.PaymentSplit.payment_id == models.Payment.id)
+        .filter(
+            models.PaymentSplit.person_id == my_canonical.id,
+            models.PaymentSplit.is_settled == False,
+            models.Payment.owner_id != current_user.id,
+        )
+        .group_by(models.Payment.owner_id)
+        .all()
+    )
+    result = []
+    for row in rows:
+        other_user = db.query(models.User).filter(models.User.id == row.owner_id).first()
+        if not other_user:
+            continue
+        other_canonical = db.query(models.Person).filter(
+            models.Person.canonical_for_user_id == row.owner_id,
+            models.Person.is_canonical == True,
+        ).first()
+        if not other_canonical:
+            continue
+        result.append(
+            schemas.PersonIOwe(
+                person_id=other_canonical.id,
+                person_name=other_canonical.name,
+                person_avatar_color=other_canonical.avatar_color,
+                total_i_owe=row.total,
+                unsettled_count=row.cnt,
+            )
+        )
+    result.sort(key=lambda x: x.total_i_owe, reverse=True)
     return result

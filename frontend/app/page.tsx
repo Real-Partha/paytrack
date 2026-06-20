@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  IndianRupee, Users, Wallet,
+  IndianRupee, Users, Wallet, TrendingDown,
   ArrowRight, Plus, CreditCard,
 } from "lucide-react";
 import StatCard from "@/components/dashboard/StatCard";
@@ -14,7 +14,7 @@ import Avatar from "@/components/ui/Avatar";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
 import { analyticsApi, paymentsApi } from "@/lib/api";
-import type { OverviewStats, CategorySpend, TimeSeriesPoint, PersonOwed, Payment } from "@/lib/types";
+import type { OverviewStats, CategorySpend, TimeSeriesPoint, PersonOwed, PersonIOwe, Payment } from "@/lib/types";
 import { formatCurrency, formatDate, percentChange } from "@/lib/utils";
 
 export default function Dashboard() {
@@ -23,6 +23,7 @@ export default function Dashboard() {
   const [timeData, setTimeData] = useState<TimeSeriesPoint[]>([]);
   const [monthlyData, setMonthlyData] = useState<TimeSeriesPoint[]>([]);
   const [peopleOwed, setPeopleOwed] = useState<PersonOwed[]>([]);
+  const [peopleIOwe, setPeopleIOwe] = useState<PersonIOwe[]>([]);
   const [recentPayments, setRecentPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -33,13 +34,15 @@ export default function Dashboard() {
       analyticsApi.overTime(30),
       analyticsApi.monthly(6),
       analyticsApi.peopleOwed(),
+      analyticsApi.peopleIOwe(),
       paymentsApi.list({ limit: 8 }),
-    ]).then(([s, c, t, m, p, r]) => {
+    ]).then(([s, c, t, m, p, pio, r]) => {
       setStats(s);
       setCategoryData(c);
       setTimeData(t);
       setMonthlyData(m);
       setPeopleOwed(p);
+      setPeopleIOwe(pio);
       setRecentPayments(r);
     }).finally(() => setLoading(false));
   }, []);
@@ -89,11 +92,12 @@ export default function Dashboard() {
           subtitle="People owe you"
         />
         <StatCard
-          title="Payments"
-          value={stats?.payments_this_month ?? 0}
-          icon={<CreditCard size={20} />}
-          gradient="from-cyan-500 to-blue-600"
-          subtitle="This month"
+          title="I Owe"
+          value={stats?.total_i_owe ?? 0}
+          isCurrency
+          icon={<TrendingDown size={20} />}
+          gradient="from-red-500 to-orange-600"
+          subtitle="You owe others"
         />
         <StatCard
           title="My Net Spend"
@@ -238,6 +242,31 @@ export default function Dashboard() {
               </div>
             )}
           </GlassCard>
+
+          {peopleIOwe.length > 0 && (
+            <GlassCard>
+              <div className="flex items-center justify-between mb-5">
+                <h2 className="font-semibold text-white">You Owe</h2>
+                <Link to="/people" className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1">
+                  All people <ArrowRight size={12} />
+                </Link>
+              </div>
+              <div className="space-y-3">
+                {peopleIOwe.slice(0, 4).map((p) => (
+                  <Link key={p.person_id} to={`/people/${p.person_id}`}>
+                    <div className="flex items-center gap-3 p-3 rounded-xl hover:bg-bg-hover transition-colors">
+                      <Avatar name={p.person_name} color={p.person_avatar_color} size="sm" />
+                      <div className="flex-1">
+                        <p className="text-sm font-medium text-white">{p.person_name}</p>
+                        <p className="text-xs text-gray-500">{p.unsettled_count} pending</p>
+                      </div>
+                      <span className="text-sm font-bold text-red-400">{formatCurrency(p.total_i_owe)}</span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </GlassCard>
+          )}
 
           <GlassCard>
             <div className="flex items-center justify-between mb-5">

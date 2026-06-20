@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from database import engine, DATABASE_URL
 import models
-from routers import payments, people, payment_methods, categories, analytics, trips, users
+from routers import payments, people, payment_methods, categories, analytics, trips, users, settlements
 from routers.auth import router as auth_router
 
 models.Base.metadata.create_all(bind=engine)
@@ -63,6 +63,20 @@ def _migrate():
                 conn.execute(text("ALTER TABLE trip_members ADD COLUMN invited_at DATETIME"))
             if "responded_at" not in tm_cols:
                 conn.execute(text("ALTER TABLE trip_members ADD COLUMN responded_at DATETIME"))
+
+            # Settlements table
+            existing_tables = {row[0] for row in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'")).fetchall()}
+            if "settlements" not in existing_tables:
+                conn.execute(text("""
+                    CREATE TABLE settlements (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        from_user_id INTEGER NOT NULL REFERENCES users(id),
+                        to_user_id INTEGER NOT NULL REFERENCES users(id),
+                        amount REAL NOT NULL,
+                        notes TEXT,
+                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                    )
+                """))
         else:
             # PostgreSQL — IF NOT EXISTS is safe to run on every startup
             conn.execute(text("ALTER TABLE payments ADD COLUMN IF NOT EXISTS bill_content BYTEA"))
@@ -82,6 +96,18 @@ def _migrate():
             conn.execute(text("ALTER TABLE trip_members ADD COLUMN IF NOT EXISTS invitation_status VARCHAR DEFAULT 'none'"))
             conn.execute(text("ALTER TABLE trip_members ADD COLUMN IF NOT EXISTS invited_at TIMESTAMP WITH TIME ZONE"))
             conn.execute(text("ALTER TABLE trip_members ADD COLUMN IF NOT EXISTS responded_at TIMESTAMP WITH TIME ZONE"))
+
+            # Settlements table
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS settlements (
+                    id SERIAL PRIMARY KEY,
+                    from_user_id INTEGER NOT NULL REFERENCES users(id),
+                    to_user_id INTEGER NOT NULL REFERENCES users(id),
+                    amount DOUBLE PRECISION NOT NULL,
+                    notes TEXT,
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+                )
+            """))
         conn.commit()
 
 
@@ -211,6 +237,7 @@ app.include_router(categories.router)
 app.include_router(analytics.router)
 app.include_router(trips.router)
 app.include_router(users.router)
+app.include_router(settlements.router)
 
 
 @app.get("/")

@@ -173,6 +173,8 @@ export interface OverviewStats {
   total_this_month: number;
   total_last_month: number;
   total_pending_owed: number;
+  total_i_owe: number;
+  net_position: number;
   payments_this_month: number;
   largest_payment: number;
   total_all_time: number;
@@ -206,5 +208,25 @@ export interface PersonOwed {
   person_name: string;
   person_avatar_color: string;
   total_owed: number;
+  unsettled_count: number;
+}
+
+export interface Settlement {
+  id: number;
+  from_user_id: number;
+  from_user_name: string;
+  to_user_id: number;
+  to_user_name: string;
+  amount: number;
+  notes?: string;
+  splits_settled: number;
+  created_at: string;
+}
+
+export interface PersonIOwe {
+  person_id: number;
+  person_name: string;
+  person_avatar_color: string;
+  total_i_owe: number;
   unsettled_count: number;
 }

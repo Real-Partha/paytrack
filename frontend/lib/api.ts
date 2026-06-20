@@ -2,8 +2,8 @@ import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
 import type {
   Payment, Person, PaymentMethod, Category,
   OverviewStats, CategorySpend, TimeSeriesPoint,
-  PaymentMethodSpend, PersonOwed, Split, Trip, TripMember, LinkedUser,
-  TripInvitation, TripSettlements, MySpendBreakdown, MemberSpend,
+  PaymentMethodSpend, PersonOwed, PersonIOwe, Split, Trip, TripMember, LinkedUser,
+  TripInvitation, TripSettlements, MySpendBreakdown, MemberSpend, Settlement,
 } from "./types";
 import type { AuthUser } from "./auth";
 import { getStoredToken } from "./auth";
@@ -133,6 +133,9 @@ export const paymentsApi = {
   settleSplit: (paymentId: number, splitId: number, is_settled: boolean) =>
     api.patch<Split>(`/api/payments/${paymentId}/splits/${splitId}`, { is_settled })
       .then((r) => r.data),
+
+  sharedWithMe: (params?: Record<string, unknown>) =>
+    api.get<Payment[]>("/api/payments/shared-with-me", { params }).then((r) => r.data),
 };
 
 // ── People ────────────────────────────────────────────────────────────────────
@@ -190,6 +193,8 @@ export const analyticsApi = {
     api.get<TimeSeriesPoint[]>("/api/analytics/monthly-comparison", { params: { months } }).then((r) => r.data),
   peopleOwed: () =>
     api.get<PersonOwed[]>("/api/analytics/people-owed").then((r) => r.data),
+  peopleIOwe: () =>
+    api.get<PersonIOwe[]>("/api/analytics/people-i-owe").then((r) => r.data),
 };
 
 // ── Trips ─────────────────────────────────────────────────────────────────────
@@ -220,6 +225,14 @@ export const tripsApi = {
     api.get<MySpendBreakdown>(`/api/trips/${tripId}/my-spend-breakdown`).then((r) => r.data),
   getMemberSpend: (tripId: number) =>
     api.get<MemberSpend>(`/api/trips/${tripId}/member-spend`).then((r) => r.data),
+};
+
+// ── Settlements ──────────────────────────────────────────────────────────────
+export const settlementsApi = {
+  create: (data: { person_id: number; amount: number; direction: "i_paid" | "they_paid"; notes?: string }) =>
+    api.post<Settlement>("/api/settlements", data).then((r) => r.data),
+  list: (params?: { person_id?: number }) =>
+    api.get<Settlement[]>("/api/settlements", { params }).then((r) => r.data),
 };
 
 export const imageUrl = (filename: string | null | undefined): string => {
